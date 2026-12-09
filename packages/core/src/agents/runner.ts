@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { EventBus } from '../events/bus.js';
@@ -5,6 +6,7 @@ import { newRunId } from '../lib/ids.js';
 import { readMd, writeMd } from '../lib/mdFile.js';
 import type { EventLog } from '../logs/logger.js';
 import type { HousePaths } from '../paths.js';
+import { actionContextOf, type RunContext, type RunContextStore } from './runContext.js';
 import type { AgentStateStore } from './state.js';
 import type {
   ActionRunState,
@@ -154,6 +156,11 @@ export interface AgentRunnerOptions {
   events?: EventBus;
   logs?: EventLog;
   hub?: AgentEventPort;
+  /**
+   * 内部路由要的 token → 上下文表。传了就登记本次运行，
+   * P4 把动作放回子进程时，子进程手里的 token 才解析得出东西。
+   */
+  runCtx?: RunContextStore;
   now?: () => Date;
 }
 
@@ -182,6 +189,7 @@ export class AgentRunner {
   private readonly events?: EventBus;
   private readonly logs?: EventLog;
   private readonly hub?: AgentEventPort;
+  private readonly runCtx?: RunContextStore;
   private readonly now: () => Date;
   /** 正在跑的 run（key 唯一，value 是猫的 id）：`/api/health` 靠它判断能否重启。 */
   private readonly active = new Map<string, string>();
@@ -193,6 +201,7 @@ export class AgentRunner {
     this.events = opts.events;
     this.logs = opts.logs;
     this.hub = opts.hub;
+    this.runCtx = opts.runCtx;
     this.now = opts.now ?? (() => new Date());
   }
 
@@ -254,15 +263,27 @@ export class AgentRunner {
     const lines: string[] = [];
     const errors: string[] = [];
     const usage = zeroUsage();
-    const states: ActionRunState[] = actions.map((action) => ({
-      index: action.index,
-      id: action.id,
-      name: action.name,
-      status: 'pending',
-      inputCount: null,
-      outputCount: null,
-      usage: zeroUsage(),
-    }));
+    // 用 RunActionContext 当唯一账本：内部路由要的字段比 ActionRunState 多，
+    // 记两份必然有一天对不上。落盘前再映射成 ActionRunState。
+    const records = actions.map(actionContextOf);
+    const context: RunContext = {
+      runId,
+      agentId: agent.id,
+      agentIo: agent.io,
+      ai: agent.ai,
+      actions: records,
+      currentIndex: null,
+      usage,
+      startedAt,
+      chain,
+      depth,
+      parentRunId,
+      trigger,
+      input: options.input,
+      authorizedTargets,
+    };
+    const token = this.runCtx ? randomBytes(16).toString('hex') : '';
+    if (this.runCtx) this.runCtx.register(token, context);
 
     let input: unknown = options.input;
     let timedOut = false;
@@ -272,9 +293,10 @@ export class AgentRunner {
 
     for (let i = 0; i < actions.length; i += 1) {
       const action = actions[i]!;
-      const actionState = states[i]!;
-      actionState.status = 'running';
-      actionState.startedAt = this.now().toISOString();
+      const record = records[i]!;
+      context.currentIndex = i;
+      record.status = 'running';
+      record.startedAt = this.now().toISOString();
 
       const hooks: ActionRunHooks = {
         agentId: agent.id,
@@ -299,8 +321,8 @@ export class AgentRunner {
           if (!Number.isFinite(prompt) || !Number.isFinite(completion)) return;
           usage.prompt += prompt;
           usage.completion += completion;
-          actionState.usage.prompt += prompt;
-          actionState.usage.completion += completion;
+          record.usage.prompt += prompt;
+          record.usage.completion += completion;
         },
         setState: (next: CatState) => {
           if (closed) return;
@@ -320,11 +342,11 @@ export class AgentRunner {
         const output = await this.withDeadline(handler(hooks), deadline);
         if (output === DEADLINE) {
           timedOut = true;
-          actionState.status = 'failed';
-          actionState.finishedAt = this.now().toISOString();
-          actionState.error = `超时（>${agent.limits.timeoutSec}s）`;
-          errors.push(`[action:${action.id}] ${actionState.error}`);
-          lines.push(`[action:${action.id}] ${actionState.error}`);
+          record.status = 'failed';
+          record.finishedAt = this.now().toISOString();
+          record.error = `超时（>${agent.limits.timeoutSec}s）`;
+          errors.push(`[action:${action.id}] ${record.error}`);
+          lines.push(`[action:${action.id}] ${record.error}`);
           break;
         }
 
@@ -333,29 +355,44 @@ export class AgentRunner {
         if (serialized.length > MAX_ACTION_OUTPUT) throw new Error('action 输出超过 8MB');
         const normalized = output === undefined ? undefined : JSON.parse(serialized);
 
-        actionState.status = 'success';
-        actionState.finishedAt = this.now().toISOString();
-        actionState.inputCount = countOf(input);
-        actionState.outputCount = countOf(normalized);
+        record.status = 'success';
+        record.finishedAt = this.now().toISOString();
+        record.inputCount = countOf(input);
+        record.outputCount = countOf(normalized);
         input = normalized;
+        context.input = normalized;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        actionState.status = 'failed';
-        actionState.finishedAt = this.now().toISOString();
-        actionState.inputCount = countOf(input);
-        actionState.outputCount = null;
-        actionState.error = message;
+        record.status = 'failed';
+        record.finishedAt = this.now().toISOString();
+        record.inputCount = countOf(input);
+        record.outputCount = null;
+        record.error = message;
         errors.push(`[action:${action.id}] ${message}`);
         lines.push(`[action:${action.id}] ${message}`);
         if (action.onError === 'stop') {
           aborted = true;
           break;
         }
+      } finally {
+        context.currentIndex = null;
       }
     }
 
     closed = true;
     const finishedAt = this.now().toISOString();
+    const states: ActionRunState[] = records.map((record) => ({
+      index: record.index,
+      id: record.id,
+      name: record.name,
+      status: record.status,
+      startedAt: record.startedAt,
+      finishedAt: record.finishedAt,
+      inputCount: record.inputCount,
+      outputCount: record.outputCount,
+      usage: { ...record.usage },
+      error: record.error,
+    }));
     const failedStates = states.filter((state) => state.status === 'failed');
     const status: RunStatus = timedOut
       ? 'timeout'
@@ -386,6 +423,9 @@ export class AgentRunner {
       depth,
       parentRunId,
     };
+
+    // 运行结束就摘掉 token：不摘的话这张表等于把每次运行的上下文都留在内存里
+    if (this.runCtx) this.runCtx.finish(token);
 
     await this.writeRunRecord(agent.id, result);
 

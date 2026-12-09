@@ -1,5 +1,7 @@
 export { buildApp } from './app.js';
 export type { BuildAppOptions } from './app.js';
+export { createHouse } from './house.js';
+export type { House, HouseOptions } from './house.js';
 export { resolveHousePaths } from './paths.js';
 export type { HousePaths } from './paths.js';
 
@@ -152,3 +154,35 @@ export type {
   RunUsage,
   TriggerType,
 } from './agents/types.js';
+
+export { SseHub } from './sse/hub.js';
+export type { SseClient, SseEvent } from './sse/hub.js';
+
+export { ensureBootstrapAdmin } from './auth/bootstrap.js';
+export type { BootstrapResult } from './auth/bootstrap.js';
+export { attachUser, requireAdmin, requireUser, SESSION_COOKIE } from './auth/guards.js';
+export type { RequestUser } from './auth/guards.js';
+export { generatePassword, hashPassword, verifyPassword } from './auth/passwords.js';
+export { SessionStore, sessionFilePath } from './auth/sessions.js';
+export type { SessionRow } from './auth/sessions.js';
+export type { Role, UserStatus } from './auth/types.js';
+
+export { ChangeError, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, referenceUsers } from './changes/guard.js';
+export type { FileChangeInput } from './changes/guard.js';
+export { ChangeService } from './changes/service.js';
+export type { ListQuery, ProposeInput } from './changes/service.js';
+export { ChangeStore } from './changes/store.js';
+export type { ChangeStoreOptions } from './changes/store.js';
+export type {
+  ChangeFile,
+  ChangeRecord,
+  ChangeScope,
+  ChangeSource,
+  ChangeStatus,
+} from './changes/types.js';
+
+export { isIgnoredPath, ReloadCoordinator } from './runtime/reload.js';
+export type { ReloadStatus } from './runtime/reload.js';
+
+export { actionContextOf, RunContextStore } from './agents/runContext.js';
+export type { RunActionContext, RunContext } from './agents/runContext.js';

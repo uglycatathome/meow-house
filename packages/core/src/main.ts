@@ -1,15 +1,107 @@
-import { buildApp } from './app.js';
+import { ensureBootstrapAdmin } from './auth/bootstrap.js';
+import { runHousekeeping } from './data/housekeeping.js';
+import { DELIVERY_AGENT } from './delivery/cron.js';
+import { startDeliveryWatchdog } from './delivery/watchdog.js';
+import { createHouse } from './house.js';
+
+/**
+ * 启动入口。
+ *
+ * 与老仓的区别只有一条：**动作是进程内跑的，不存在「子进程打本机接口」这回事**，
+ * 所以调度不必等 listen 之后才能起——但这里仍然先 listen 再起调度，
+ * 让「服务可用」与「开始跑班次」的先后关系保持可读（也便于部署脚本判断重启时机）。
+ */
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? '127.0.0.1';
+const SECRET = process.env.MEOW_SECRET;
 
-// 本地开发默认绑回环，避免误暴露到局域网（线上由 Caddy 反代）。
-const app = await buildApp();
-await app.listen({ port: PORT, host: HOST });
+if (!SECRET) {
+  console.error('缺少环境变量 MEOW_SECRET，请参考 .env.example 配置后重试');
+  process.exit(1);
+}
+
+// 本地开发默认绑回环，避免误暴露到局域网（线上由 Caddy 反代）
+const house = await createHouse({ secret: SECRET });
+
+const bootstrap = await ensureBootstrapAdmin({ store: house.config, paths: house.paths });
+if (bootstrap.created) {
+  console.log('========================================');
+  console.log(`已创建管理员账号 owner，一次性密码: ${bootstrap.password}`);
+  console.log('请登录后立即修改密码');
+  console.log('========================================');
+}
+
+house.reload.start();
+await runHousekeeping({ paths: house.paths, indexer: house.indexer });
+await house.logStore.cleanup();
+await house.logStore.ensureRecentSummaries(2);
+
+/**
+ * 启动能走到这里，说明配置已经加载成功——补一条 reload 成功事件，让「最后一条重载」自然翻绿。
+ *
+ * 没有它，「改配置写错 → 立刻改回来 → 重启」这条恢复路径在日志里是隐形的：
+ * 启动只写 `system.startup`，重载状态仍停在昨天那次失败上，第二天必然误报
+ * 「重载失败且未恢复（仍在跑旧配置）」。`kind: 'boot'` 供摘要区分：
+ * 它不算一次人为重载（不参与「重载 N 次」计数），只用来判恢复。
+ */
+house.logs.record('system.reload', { kind: 'boot', ok: true, duration_ms: 0, errors: [] });
+house.logs.record('system.startup', {
+  agents: house.registry.list().length,
+  actions: house.library.list().length,
+  errors: [...house.registry.errorList(), ...house.library.errorsList()].map((item) => `${item.id}: ${item.error}`),
+});
+
+/**
+ * 健康提醒自己也是一封待发邮件：生成完立刻叫一次邮差。
+ * 它的生成时刻跟着进程启动走（每 30 分钟一班、8 点后第一班），常见是 08:13——
+ * 那时日报已经发完，队列里新添的这一封没有班次可搭，只靠 watchdog 要等超时 20 分钟才补发。
+ */
+let listening = false;
+const runHealth = (): void => {
+  void house.health
+    .run()
+    .then(async (result) => {
+      // 只有真往队列里塞了新的一封才叫邮差：`health.exists`（当天已在队列/已发）虽然
+      // 也返回 reported，但 recipients 是空的，再叫一次只是白跑一班。
+      if (result.status !== 'reported' || result.recipients.length === 0 || !listening) return;
+      await house.scheduler.enqueue(DELIVERY_AGENT, 'catchup');
+    })
+    .catch((error) => console.error('健康提醒生成失败', error));
+};
+runHealth();
+
+// 送信兜底：整点漏跑时（VM 内存吃紧、容器刚重启）把到点没发的信补上，见 delivery/watchdog.ts。
+// 用 catchup 而不是 manual：manual 会忽略计划时间，补跑会把还没到点的周报提前发出去。
+const watchdog = startDeliveryWatchdog({
+  outbox: house.outbox,
+  nudge: () => house.scheduler.enqueue(DELIVERY_AGENT, 'catchup'),
+  logs: house.logs,
+});
+
+setInterval(runHealth, 30 * 60 * 1000);
+
+setInterval(async () => {
+  await runHousekeeping({ paths: house.paths, indexer: house.indexer });
+  await house.logStore.cleanup();
+  await house.logStore.ensureRecentSummaries(2);
+  await house.sessions.prune();
+}, 24 * 3600 * 1000);
+
+await house.app.listen({ port: PORT, host: HOST });
+house.app.log.info(`meow-house 已启动: http://${HOST}:${PORT}`);
+/** 从这里开始，健康提醒生成完叫邮差才是安全的（之前请求可能打不通自己）。 */
+listening = true;
+
+await house.scheduler.start();
+void watchdog.runNow();
 
 const shutdown = async (signal: string): Promise<void> => {
-  app.log.info(`收到 ${signal}，开始关闭`);
-  await app.close();
+  house.app.log.info(`收到 ${signal}，开始关闭`);
+  watchdog.stop();
+  await house.scheduler.stop();
+  await house.reload.close();
+  await house.app.close();
   process.exit(0);
 };
 
