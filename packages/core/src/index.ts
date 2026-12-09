@@ -94,3 +94,14 @@ export { HealthReporter, buildHealthReport, extractAttention } from './health/re
 export type { HealthOutboxPort, HealthReporterOptions, HealthRunResult, HealthStatus } from './health/reporter.js';
 export { collectHealth } from './health/status.js';
 export type { HealthDeps, HealthPayload, RunningAgentsPort } from './health/status.js';
+
+export { DeliveryDeferredError, MAX_ATTEMPTS, OutboxService } from './delivery/outbox.js';
+export type { DeliverOptions, OutboxBatch, OutboxInput, OutboxServiceOptions } from './delivery/outbox.js';
+export { DELIVERY_AGENT, deliveryCron } from './delivery/cron.js';
+export type { DeliverySchedule } from './delivery/cron.js';
+export { deliveryTitle, headingDate } from './delivery/titles.js';
+export type { TitleBatch } from './delivery/titles.js';
+export { sendWithDeliverer } from './delivery/senders.js';
+export type { Message } from './delivery/senders.js';
+export { pickOverdue, startDeliveryWatchdog } from './delivery/watchdog.js';
+export type { DeliveryWatchdog, DeliveryWatchdogOptions } from './delivery/watchdog.js';
