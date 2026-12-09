@@ -1,8 +1,8 @@
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readMd, writeMd } from '../../../packages/core/src/lib/mdFile.ts';
+import { makeTempDir } from '../helpers.ts';
 
 const { renameMock } = vi.hoisted(() => ({ renameMock: vi.fn() }));
 
@@ -22,7 +22,7 @@ describe('mdFile rename 重试', () => {
   });
 
   it('rename 前两次 EPERM 后成功，写入成功且共调用 3 次', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'meow-test-retry-'));
+    const dir = await makeTempDir('meow-test-retry-');
     const file = path.join(dir, 'busy.md');
     const busy = () => Object.assign(new Error('busy'), { code: 'EPERM' });
 
@@ -45,7 +45,7 @@ describe('mdFile rename 重试', () => {
   });
 
   it('非可重试错误直接抛出，不吞', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'meow-test-retry-'));
+    const dir = await makeTempDir('meow-test-retry-');
     const file = path.join(dir, 'broken.md');
     renameMock.mockRejectedValueOnce(Object.assign(new Error('no space'), { code: 'ENOSPC' }));
 

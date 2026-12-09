@@ -1,8 +1,8 @@
-import { readFile, mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseMd, readMd, writeMd } from '../../../packages/core/src/lib/mdFile.ts';
+import { makeTempDir } from '../helpers.ts';
 
 /**
  * front matter 是「老数据能不能读」的唯一入口，所以这个文件的用例不是走过场：
@@ -63,7 +63,7 @@ describe('mdFile / front matter 解析', () => {
 
 describe('mdFile / 读写', () => {
   it('写入后可读回，且保留非本方字段', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'meow-test-md-'));
+    const dir = await makeTempDir('meow-test-md-');
     const file = path.join(dir, 'a.md');
 
     await writeMd(file, { schema: 1, kind: 'demo', title: '第一版' }, '正文');
@@ -77,7 +77,7 @@ describe('mdFile / 读写', () => {
   });
 
   it('写入是原子的，不产生 .tmp 残留', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'meow-test-md-'));
+    const dir = await makeTempDir('meow-test-md-');
     const file = path.join(dir, 'b.md');
     await writeMd(file, { schema: 1 }, 'x');
     const raw = await readFile(file, 'utf8');
@@ -86,7 +86,7 @@ describe('mdFile / 读写', () => {
   });
 
   it('目录不存在时自动创建', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'meow-test-md-'));
+    const dir = await makeTempDir('meow-test-md-');
     const file = path.join(dir, 'deep', 'nested', 'c.md');
     await writeMd(file, { schema: 1 }, 'y');
     expect((await readMd(file)).body).toBe('y');
