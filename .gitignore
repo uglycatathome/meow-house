@@ -17,6 +17,7 @@ runtime/
 
 # 内部文档：只在本地维护，不入仓
 docs/DEV-PLAN.md
+docs/HANDOFF*.md
 
 # 本地工具
 .workbuddy/
