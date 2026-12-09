@@ -89,7 +89,13 @@ describe('ConfigStore', () => {
 
   it('配置非法时拒绝加载', async () => {
     const paths = await makeTempRoot('meow-test-cfg-');
-    await writeConfig(paths.root, 'channels.md', 'schema: 1\nkind: channels\nchannels:\n  - id: ""');
+    // 用数组拼接代替内联换行：单引号字符串里内联 YAML 时，
+    // 边界门禁的 Windows 路径规则会把「键名 + 冒号 + 转义换行」误判成盘符路径。
+    await writeConfig(
+      paths.root,
+      'channels.md',
+      ['schema: 1', 'kind: channels', 'channels:', '  - id: ""'].join('\n'),
+    );
     const store = new ConfigStore({ paths, secret: MASTER });
     await expect(store.loadAll()).rejects.toThrow();
   });
