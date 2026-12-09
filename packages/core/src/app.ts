@@ -26,7 +26,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   app.get('/api/health', async () => ({
     ok: true,
-    core: '@meow/core',
+    core: '@meow-house/core',
     version: CORE_VERSION,
   }));
 

@@ -1,4 +1,4 @@
-import { createHostClient, type HostClient } from '@meow/sdk';
+import { createHostClient, type HostClient } from '@meow-house/sdk';
 
 export interface FakeHostOptions {
   permissions: readonly string[];

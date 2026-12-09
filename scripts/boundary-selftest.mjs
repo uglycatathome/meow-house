@@ -23,7 +23,7 @@ const ROOT_MANIFEST = JSON.stringify(
   2,
 );
 const PKG_MANIFEST = JSON.stringify(
-  { name: '@meow/core', version: '0.0.1', license: 'Apache-2.0' },
+  { name: '@meow-house/core', version: '0.0.1', license: 'Apache-2.0' },
   null,
   2,
 );

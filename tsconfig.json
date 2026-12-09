@@ -13,9 +13,9 @@
     "allowImportingTsExtensions": true,
     "baseUrl": ".",
     "paths": {
-      "@meow/core": ["packages/core/src/index.ts"],
-      "@meow/sdk": ["packages/sdk/src/index.ts"],
-      "@meow/testkit": ["packages/testkit/src/index.ts"]
+      "@meow-house/core": ["packages/core/src/index.ts"],
+      "@meow-house/sdk": ["packages/sdk/src/index.ts"],
+      "@meow-house/testkit": ["packages/testkit/src/index.ts"]
     }
   },
   "include": ["packages/*/src/**/*.ts", "tests/**/*.ts"],

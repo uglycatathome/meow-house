@@ -1,4 +1,4 @@
-import { validateManifest } from '@meow/sdk';
+import { validateManifest } from '@meow-house/sdk';
 
 export interface ContractReport {
   ok: boolean;

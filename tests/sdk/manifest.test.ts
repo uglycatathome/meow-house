@@ -3,7 +3,7 @@ import { validateManifest } from '../../packages/sdk/src/manifest.ts';
 
 /**
  * 清单校验是插件协议的入口：内核与作者本地调用同一个函数。
- * 这里直接 import 叶子文件（而不是 '@meow/sdk'），因为 NodeNext 风格写的
+ * 这里直接 import 叶子文件（而不是 '@meow-house/sdk'），因为 NodeNext 风格写的
  * `./manifest.js` 说明符需要 tsx 才能解析，vitest 侧暂不加插件。
  * 等 P2 引入统一别名时改为包名导入。
  */

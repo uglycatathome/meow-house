@@ -230,5 +230,5 @@ export interface ChangeRecord {
   verification: ChangeVerification;
 }
 
-// TODO(P1)：这份契约在移植内核 data API 时提升为 @meow/sdk 的 wire 类型，
-// 届时 admin 改为 import { ... } from "@meow/sdk"。P0 暂放此处，避免引入未验证的包引用。
+// TODO(P1)：这份契约在移植内核 data API 时提升为 @meow-house/sdk 的 wire 类型，
+// 届时 admin 改为 import { ... } from "@meow-house/sdk"。P0 暂放此处，避免引入未验证的包引用。

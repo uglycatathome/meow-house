@@ -1,5 +1,5 @@
 {
-  "name": "@meow/testkit",
+  "name": "@meow-house/testkit",
   "version": "0.0.1",
   "license": "Apache-2.0",
   "type": "module",
@@ -11,6 +11,6 @@
     "src"
   ],
   "dependencies": {
-    "@meow/sdk": "0.0.1"
+    "@meow-house/sdk": "0.0.1"
   }
 }

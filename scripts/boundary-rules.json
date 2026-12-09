@@ -37,7 +37,7 @@
     "rootMustBePrivate": true,
     "license": "Apache-2.0",
     "publishableGlobs": ["packages/*", "plugins/builtin/*"],
-    "requiredScope": "@meow/"
+    "requiredScope": "@meow-house/"
   },
   "scanSkipFiles": [
     "package-lock.json",

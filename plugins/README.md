@@ -14,8 +14,8 @@
 
 ## 硬规则
 
-1. **内置插件也走插件协议。** `plugins/builtin/` 里的猫不允许 `import '@meow/core'`，
-   只能用 `@meow/sdk`。否则 SDK 一定会腐烂，第三方第一次上手就撞墙。
+1. **内置插件也走插件协议。** `plugins/builtin/` 里的猫不允许 `import '@meow-house/core'`，
+   只能用 `@meow-house/sdk`。否则 SDK 一定会腐烂，第三方第一次上手就撞墙。
 2. **一个品种 = 一个 agent。** `breed` 是 agent 的唯一键（`tabby` / `british-shorthair` /
    `siamese` / `ragdoll` / `maine-coon` / `birman`），不是绰号。第三方新增 agent 必须用
    一个尚未被占用的品种；重复品种会被加载器拒绝。
@@ -49,12 +49,12 @@ plugins/builtin/tabby/
 }
 ```
 
-清单校验用 `@meow/sdk` 的 `validateManifest`，内核侧调用的是同一个函数——
+清单校验用 `@meow-house/sdk` 的 `validateManifest`，内核侧调用的是同一个函数——
 作者本地通过即可认为内核也通过。
 
 ## 分发
 
-- 官方内置：`@meow/plugin-<id>`，同仓 `plugins/builtin/`。
+- 官方内置：`@meow-house/plugin-<id>`，同仓 `plugins/builtin/`。
 - 第三方：`meow-plugin-<name>` 或 `@scope/meow-plugin-<name>`，走 npm。
 - 版本锁定在 `plugins.lock.json`（唯一真相），内核启动时校验 lock 与实际产物一致，
   不一致拒绝启动。
