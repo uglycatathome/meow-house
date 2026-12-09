@@ -1,0 +1,67 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 第一道闸，故意放在最前面：不依赖 npm install，零第三方依赖，
+  # 装依赖失败也挡不住它。私有路径 / 敏感串一旦进仓，这里立刻红。
+  boundary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 边界门禁
+        run: node scripts/boundary-check.mjs
+      - name: 门禁自测（确认门禁本身没坏）
+        run: node scripts/boundary-selftest.mjs
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  plugin-conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      # P0 还没有 plugins/builtin/*；P2 起这里会真正跑契约测试
+      - name: 插件契约测试
+        run: |
+          shopt -s nullglob
+          dirs=(plugins/builtin/*/package.json)
+          if [ ${#dirs[@]} -eq 0 ]; then
+            echo "plugins/builtin 下暂无插件，跳过"
+            exit 0
+          fi
+          npx vitest run tests/contract

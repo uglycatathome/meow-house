@@ -1,0 +1,453 @@
+/* 3D 小屋的家具面板：和 #tv-panel / #config-panel 同一套「旧纸 + 木框」语言。
+   面板由 home-ext.js 注入，页面本身（home-demo.html）不含这些样式，
+   所以改这里不会影响 frontend 的演示版。 */
+
+#furn-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 13;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  pointer-events: auto;
+  background: rgba(16, 9, 6, .76);
+}
+#furn-panel.show { display: flex; }
+
+#furn-panel .fp-box {
+  position: relative;
+  width: 560px;
+  max-width: 100%;
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  padding: 18px 18px 14px;
+  border: 10px solid transparent;
+  border-image: url('./assets/ui/Ancient/tan.png') 6 / 10px stretch;
+  background: rgba(42, 27, 20, .985);
+  box-shadow: 0 14px 0 rgba(20, 10, 6, .4), 0 30px 60px rgba(0, 0, 0, .55);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(232, 189, 114, .45) transparent;
+}
+#furn-panel.fp-wide .fp-box { width: 660px; }
+#furn-panel .fp-box::-webkit-scrollbar { width: 8px; }
+#furn-panel .fp-box::-webkit-scrollbar-thumb { background: rgba(232, 189, 114, .32); border-radius: 4px; }
+
+/* 抬头：家具名 + 跟在名字右边一点点的职能标签（和正文左缘对齐，别被挤到右边靠关闭按钮） */
+#furn-panel .fp-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; padding-right: 44px; }
+#furn-panel .fp-title {
+  margin: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  font: 17px 'Kenney Pixel', 'Microsoft YaHei', sans-serif;
+  letter-spacing: .9px;
+  color: #ffe9b8;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .55);
+}
+#furn-panel .fp-tag {
+  flex: none;
+  padding: 1px 7px;
+  font: 9px 'Kenney Pixel', 'Microsoft YaHei', sans-serif;
+  letter-spacing: 1.6px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 214, 150, .6);
+  background: rgba(122, 72, 32, .92);
+  color: #ffe1a8;
+}
+#furn-panel .fp-tag[data-kind='config'] { background: rgba(46, 84, 64, .92); border-color: rgba(146, 214, 178, .6); color: #d6f2df; }
+#furn-panel .fp-sub { margin: 0 0 14px; font-size: 10.5px; line-height: 1.75; color: #c4ad88; }
+/* 关闭按钮：所有弹层统一放在面板自身右上角，做成木框金边的小叉。
+   尺寸不写在这里——它同时挂着 .fp-btn，尺寸见下面的「尺寸锁」。 */
+#furn-panel .fp-close {
+  position: absolute;
+  right: 8px;
+  top: 6px;
+  z-index: 2;
+  border: 1px solid rgba(232, 189, 114, .6);
+  border-radius: 50%;
+  background: rgba(38, 24, 18, .92);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, .4);
+}
+#furn-panel .fp-close::before,
+#furn-panel .fp-close::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 1.6px;
+  margin: -.8px 0 0 -5px;
+  background: #e8bd72;
+  border-radius: 1px;
+}
+#furn-panel .fp-close::before { transform: rotate(45deg); }
+#furn-panel .fp-close::after { transform: rotate(-45deg); }
+#furn-panel .fp-close:hover { background: #6d3033; border-color: #c87962; }
+#furn-panel .fp-close:hover::before,
+#furn-panel .fp-close:hover::after { background: #fff0cd; }
+/* 尺寸锁：这枚按钮同时带着 .fp-btn，页面里「手机端 .fp-btn 最小高度 34px」那条会留着，
+   而本文件是按 <link> 后注入的，width/height 反过来覆盖页面里的 30px——两下一夹就成了
+   22×30 的椭圆。宽高必须连 min-* 一起写死，才不会被别处的 min-height 单方面顶变形。 */
+#furn-panel .fp-btn.fp-close {
+  box-sizing: border-box;
+  width: 22px; height: 22px;
+  min-width: 22px; min-height: 22px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+/* 分区标题 */
+#furn-panel .fp-sec { margin-top: 14px; }
+#furn-panel .fp-sec-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font: 9px 'Kenney Pixel', 'Microsoft YaHei', sans-serif;
+  letter-spacing: 1.8px;
+  color: #b09671;
+}
+#furn-panel .fp-sec-h i { font-style: normal; letter-spacing: .4px; color: #8b755a; }
+
+/* 行列表：左边名字 + 副行，右边状态/数值 */
+#furn-panel .fp-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  margin-bottom: 6px;
+  border: 1px solid rgba(232, 189, 114, .22);
+  background: rgba(72, 45, 32, .62);
+}
+#furn-panel .fp-row b {
+  display: block;
+  font: 12px 'Kenney Pixel', 'Microsoft YaHei', sans-serif;
+  letter-spacing: .3px;
+  color: #f6e2ba;
+}
+#furn-panel .fp-row small { display: block; margin-top: 3px; font-size: 9.5px; line-height: 1.6; color: #b09671; }
+#furn-panel .fp-row.is-dim { opacity: .62; }
+#furn-panel .fp-right { display: flex; align-items: center; gap: 6px; }
+
+/* 小圆点状态：绿=正常，橙=注意，红=失败 */
+#furn-panel .fp-dot { width: 6px; height: 6px; border-radius: 50%; background: #8d7554; box-shadow: 0 0 0 1px rgba(0, 0, 0, .3); }
+#furn-panel .fp-dot.ok { background: #a9d18f; box-shadow: 0 0 7px rgba(169, 209, 143, .55); }
+#furn-panel .fp-dot.warn { background: #e8bd72; box-shadow: 0 0 7px rgba(232, 189, 114, .5); }
+#furn-panel .fp-dot.bad { background: #e78b6a; box-shadow: 0 0 7px rgba(231, 139, 106, .55); }
+
+#furn-panel .fp-chip {
+  padding: 1px 6px;
+  font: 9px 'Kenney Pixel', 'Microsoft YaHei', sans-serif;
+  letter-spacing: .6px;
+  border: 1px solid rgba(232, 189, 114, .38);
+  border-radius: 2px;
+  color: #e2cda6;
+  background: rgba(38, 24, 18, .7);
+  white-space: nowrap;
+}
+#furn-panel .fp-chip.ok { color: #cfe8c0; border-color: rgba(169, 209, 143, .5); }
+#furn-panel .fp-chip.warn { color: #f0c584; border-color: rgba(232, 189, 114, .5); }
+#furn-panel .fp-chip.bad { color: #f0b3a0; border-color: rgba(231, 139, 106, .5); }
+#furn-panel .fp-chip.mono { font-family: 'Microsoft YaHei', monospace; letter-spacing: .2px; }
+
+/* 统计格：花房茶桌、老账房 */
+#furn-panel .fp-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#furn-panel .fp-stats.cols-2 { grid-template-columns: repeat(2, 1fr); }
+#furn-panel .fp-stats.cols-3 { grid-template-columns: repeat(3, 1fr); }
+#furn-panel .fp-stat {
+  padding: 10px 11px;
+  border: 1px solid rgba(232, 189, 114, .22);
+  background: linear-gradient(170deg, rgba(78, 50, 35, .8), rgba(52, 33, 24, .8));
+}
+#furn-panel .fp-stat i {
+  display: block;
+  font: 9px 'Kenney Pixel', 'Microsoft YaHei', sans-serif;
+  letter-spacing: 1px;
+  font-style: normal;
+  color: #b09671;
+}
+#furn-panel .fp-stat b {
+  display: block;
+  margin-top: 3px;
+  font: 300 20px/1.1 'Kenney Future', 'Microsoft YaHei', sans-serif;
+  color: #ffe0a1;
+  font-variant-numeric: tabular-nums;
+}
+#furn-panel .fp-stat b small { margin-left: 2px; font-size: 10px; color: #c4ad88; }
+#furn-panel .fp-stat.text b { font-size: 13px; line-height: 1.5; letter-spacing: 0; }
+#furn-panel .fp-stat.bad b { color: #f0a58e; }
+#furn-panel .fp-stat.ok b { color: #bfe0a8; }
+
+/* 正文：日报、说明文字 */
+#furn-panel .fp-text {
+  padding: 12px 14px;
+  border: 1px solid rgba(232, 189, 114, .22);
+  background: rgba(32, 22, 17, .7);
+  font-size: 12px;
+  line-height: 1.95;
+  color: #e6d3ae;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+#furn-panel .fp-text h3 { margin: 0 0 6px; font: 12px 'Kenney Pixel', 'Microsoft YaHei', sans-serif; letter-spacing: .8px; color: #ffe0a1; }
+#furn-panel .fp-text h4 { margin: 10px 0 4px; font-size: 11.5px; color: #f0c584; }
+#furn-panel .fp-text ul { margin: 0 0 6px; padding-left: 16px; }
+#furn-panel .fp-text ol { margin: 0 0 6px; padding-left: 20px; }
+#furn-panel .fp-text li { margin-bottom: 3px; }
+#furn-panel .fp-text .fp-quote {
+  margin: 6px 0 4px;
+  padding: 2px 0 2px 9px;
+  border-left: 2px solid rgba(232, 189, 114, .38);
+  color: #a89474;
+  font-size: 11px;
+}
+#furn-panel .fp-text a { color: #ffd38a; text-decoration: underline dotted; }
+#furn-panel .fp-text strong { color: #ffe9bd; }
+#furn-panel .fp-text .fp-muted { color: #9b8768; }
+
+/* 空态 / 加载 / 出错 */
+#furn-panel .fp-empty {
+  padding: 22px 14px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.9;
+  color: #b09671;
+  border: 1px dashed rgba(232, 189, 114, .28);
+}
+#furn-panel .fp-empty b { display: block; margin-bottom: 4px; font: 12px 'Kenney Pixel', 'Microsoft YaHei', sans-serif; color: #e8d3ab; }
+#furn-panel .fp-note { margin-top: 8px; font-size: 9.5px; line-height: 1.8; color: #9b8768; }
+#furn-panel .fp-note.err { color: #f0b3a0; }
+#furn-panel .fp-note.ok { color: #bfe0a8; }
+
+/* 表单 */
+#furn-panel .fp-field { margin-top: 10px; }
+#furn-panel .fp-field > label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  font-size: 10px;
+  color: #e2cda6;
+}
+#furn-panel .fp-field > label i { font-style: normal; font-size: 9px; color: #9b8768; }
+#furn-panel input[type='text'],
+#furn-panel input[type='email'],
+#furn-panel select,
+#furn-panel textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  font: 11.5px 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  color: #f6e7cf;
+  background: rgba(28, 19, 14, .9);
+  border: 1px solid rgba(232, 189, 114, .32);
+  border-radius: 2px;
+  outline: none;
+}
+#furn-panel input:focus,
+#furn-panel select:focus,
+#furn-panel textarea:focus { border-color: rgba(240, 196, 119, .72); box-shadow: 0 0 0 1px rgba(240, 196, 119, .2); }
+#furn-panel textarea { min-height: 62px; resize: vertical; line-height: 1.75; }
+#furn-panel select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, #c4ad88 50%), linear-gradient(135deg, #c4ad88 50%, transparent 50%); background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+
+/* 可选项（订阅分类）：点一下开关，不用原生 checkbox，和屋里的小标签一个样子 */
+#furn-panel .fp-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+#furn-panel .fp-opt {
+  padding: 6px 10px;
+  font: 10.5px 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  color: #cbb492;
+  background: rgba(38, 24, 18, .8);
+  border: 1px solid rgba(232, 189, 114, .26);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background .14s, color .14s, border-color .14s;
+}
+#furn-panel .fp-opt.on { color: #2a1a10; background: #e8bd72; border-color: #ffd38a; }
+#furn-panel .fp-opt:hover { border-color: rgba(255, 211, 138, .7); }
+#furn-panel .fp-opt small { display: block; margin-top: 2px; font-size: 9px; opacity: .75; }
+
+/* 开关（订报的新闻源） */
+#furn-panel .fp-toggle {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid rgba(232, 189, 114, .5);
+  border-radius: 10px;
+  background: rgba(30, 20, 15, .85);
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+#furn-panel .fp-toggle::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #8d7554;
+  transition: transform .16s, background .16s;
+}
+#furn-panel .fp-toggle.on { background: #5c7d54; border-color: #a8d69a; }
+#furn-panel .fp-toggle.on::after { transform: translateX(19px); background: #eafbe0; }
+#furn-panel .fp-toggle[disabled] { opacity: .5; cursor: default; }
+
+/* 音量条 */
+#furn-panel input[type='range'] {
+  width: 100%;
+  height: 4px;
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #b46a3c, #f0c477);
+  outline: none;
+}
+#furn-panel input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff0cd;
+  border: 1px solid #9a5631;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .5);
+}
+
+/* 留声机：正在转的唱片。栅格两行：左边唱片通吃两行（竖直居中），右边第一行曲名心情、
+   第二行按钮。手机竖屏再把按钮条拉成整行（见文末媒体查询），四个按钮不会掉行。 */
+#furn-panel .fp-disc {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  grid-template-areas: 'art info' 'art bar';
+  gap: 8px 14px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid rgba(232, 189, 114, .24);
+  background: linear-gradient(160deg, rgba(58, 38, 27, .9), rgba(38, 25, 19, .92));
+}
+#furn-panel .fp-disc-info { grid-area: info; min-width: 0; }
+#furn-panel .fp-disc-art {
+  grid-area: art;
+  position: relative;
+  /* 跟着栅格列走：写死 84px 时，窄屏那列只有 62px，唱片就压到右边的按钮上去了 */
+  width: 100%;
+  max-width: 84px;
+  aspect-ratio: 1;
+  justify-self: center;
+  align-self: center;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%, #f0c477 0 16%, #2a1a12 17% 25%, #1b110c 26% 100%),
+    repeating-radial-gradient(circle at 50% 50%, rgba(255, 220, 160, .1) 0 1px, transparent 1px 4px);
+  border: 2px solid rgba(0, 0, 0, .6);
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, .8), 0 4px 10px rgba(0, 0, 0, .45);
+}
+#furn-panel .fp-disc-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(255, 220, 160, .18), transparent 25%, rgba(255, 220, 160, .12) 50%, transparent 75%);
+}
+#furn-panel .fp-disc.spinning .fp-disc-art { animation: fp-spin 5.6s linear infinite; }
+@keyframes fp-spin { to { transform: rotate(360deg); } }
+#furn-panel .fp-disc-name { font: 13px 'Kenney Pixel', 'Microsoft YaHei', sans-serif; letter-spacing: .5px; color: #ffe4a6; }
+#furn-panel .fp-disc-mood { margin-top: 4px; font-size: 10px; color: #b09671; }
+#furn-panel .fp-disc-bar { grid-area: bar; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 2px; }
+
+/* 底部按钮 */
+#furn-panel .fp-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+#furn-panel .fp-actions .fp-spacer { flex: 1; }
+#furn-panel .fp-btn {
+  padding: 7px 11px;
+  font: 10px 'Kenney Pixel', 'Microsoft YaHei', sans-serif;
+  color: #3d2413;
+  text-shadow: 0 1px 0 rgba(255, 244, 206, .55);
+  border: 4px solid transparent;
+  border-image: url('./assets/ui/Colored/yellow.png') 5 fill / 4px stretch;
+  cursor: pointer;
+  transition: filter .14s, transform .14s;
+}
+#furn-panel .fp-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+#furn-panel .fp-btn:active { filter: brightness(.92); transform: translateY(0); }
+#furn-panel .fp-btn[disabled] { filter: grayscale(.5) brightness(.85); cursor: default; transform: none; }
+#furn-panel .fp-btn.ghost {
+  color: #f4ddaa;
+  border-image: none;
+  border: 1px solid rgba(232, 189, 114, .42);
+  background: rgba(74, 46, 32, .92);
+  text-shadow: none;
+}
+#furn-panel .fp-btn.wine { color: #ffe6d2; background: rgba(109, 48, 51, .95); border-image: none; border: 1px solid #c87962; text-shadow: none; }
+#furn-panel .fp-btn.small { padding: 4px 8px; font-size: 9px; }
+#furn-panel a.fp-btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* 管理后台：入口按屋子分组 */
+#furn-panel .fp-doors { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+#furn-panel a.fp-door {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 58px;
+  padding: 11px 12px;
+  border: 1px solid rgba(232, 189, 114, .22);
+  background: rgba(72, 45, 32, .62);
+  text-decoration: none;
+  color: #f6e2ba;
+  font: 11.5px 'Kenney Pixel', 'Microsoft YaHei', sans-serif;
+  transition: background .14s, border-color .14s;
+}
+#furn-panel a.fp-door:hover { background: rgba(122, 72, 32, .8); border-color: rgba(255, 211, 138, .55); }
+#furn-panel a.fp-door b { display: block; font-size: 12.5px; letter-spacing: .4px; color: #ffe0a1; }
+#furn-panel a.fp-door small { display: block; margin-top: 4px; font-size: 9.5px; line-height: 1.5; color: #b09671; font-family: 'Microsoft YaHei', sans-serif; }
+#furn-panel a.fp-door span.fp-door-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(232, 189, 114, .36);
+  border-radius: 50%;
+  background: rgba(36, 23, 17, .85);
+  font-size: 11px;
+  color: #f0c584;
+}
+
+@media (max-width: 720px) {
+  /* 面板打开时底部菜单栏本来就被遮罩盖住，不再给它留位置：面板直接吃满可见视口，
+     用 dvh 而不是 vh——手机浏览器工具栏会把 100vh 的底部吃掉。 */
+  #furn-panel { align-items: flex-end; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); }
+  #furn-panel .fp-box, #furn-panel.fp-wide .fp-box {
+    width: 100%;
+    max-height: calc(100vh - 40px);
+    max-height: calc(100dvh - 30px - env(safe-area-inset-bottom));
+    padding: 14px 12px 10px;
+  }
+  #furn-panel .fp-stats { grid-template-columns: repeat(2, 1fr); }
+  #furn-panel .fp-doors { grid-template-columns: 1fr; }
+  /* 唱片跟着列走（72px）；手机竖屏按钮条拉成整行，四个按钮一行放得下 */
+  #furn-panel .fp-disc { grid-template-columns: 72px 1fr; grid-template-areas: 'art info' 'bar bar'; gap: 10px 12px; }
+  #furn-panel .fp-disc-art { max-width: 72px; }
+  #furn-panel .fp-btn.small { font-size: 10px; padding: 5px 8px; }
+  /* 正文在手机上 12px 偏小，行距也松一点；小字（分区标题 / 行副标 / 标签 / 备注）统一抬 1px */
+  #furn-panel .fp-text { font-size: 13px; line-height: 1.85; }
+  #furn-panel .fp-sec-h { font-size: 10px; letter-spacing: 1.4px; }
+  #furn-panel .fp-row small { font-size: 10.5px; }
+  #furn-panel .fp-chip { font-size: 10px; }
+  #furn-panel .fp-stat i { font-size: 10px; }
+  #furn-panel .fp-note { font-size: 10.5px; }
+  /* 音量滑块拇指放大：手机上 13px 的圆点不好拖 */
+  #furn-panel input[type='range']::-webkit-slider-thumb { width: 18px; height: 18px; }
+  /* 手指按得准的关闭圆纽：宽高与 min-* 成对，保证还是正圆 */
+  #furn-panel .fp-btn.fp-close { width: 26px; height: 26px; min-width: 26px; min-height: 26px; right: 10px; top: 10px; }
+}

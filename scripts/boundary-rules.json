@@ -1,0 +1,56 @@
+{
+  "$comment": "边界门禁的机读规则。本文件自身被 boundary-check 排除（它必然包含被禁字面量）。改规则请连同 scripts/boundary-selftest.mjs 的用例一起改。",
+  "forbiddenPathPrefixes": [
+    "config/",
+    "data/",
+    "research/",
+    "runtime/",
+    ".workbuddy/",
+    ".trae/",
+    ".vscode/"
+  ],
+  "allowedPathPrefixes": ["config-example/", "data-example/"],
+  "forbiddenPathPatterns": [
+    { "pattern": "(^|/)HANDOFF\\.md$", "why": "老仓交接文档含家庭描述" },
+    { "pattern": "\\.(pem|key|p12|pfx)$", "why": "疑似私钥文件" }
+  ],
+  "allowedFilePatterns": [
+    "^config-example/\\.env\\.example$",
+    "(^|/)\\.env\\.example$"
+  ],
+  "bannedStrings": [
+    { "id": "prod-ip", "pattern": "198\\.51\\.100\\.\\d{1,3}\\.\\d{1,3}", "why": "线上主机 IP" },
+    { "id": "local-path-win", "pattern": "[A-Za-z]:[\\\\/]{1,2}Users/nobody", "why": "本机绝对路径" },
+    {
+      "id": "win-abs-path",
+      "pattern": "[A-Za-z]:\\\\{1,2}[A-Za-z0-9_]",
+      "why": "Windows 绝对路径（含 JSON 里转义成双反斜杠的形式）"
+    },
+    { "id": "ddns", "pattern": "sslip", "why": "临时域名服务" },
+    { "id": "family-newborn", "pattern": "未满周岁", "why": "家庭描述" },
+    { "id": "family-income", "pattern": "单薪", "why": "家庭收入结构" },
+    { "id": "family-child", "pattern": "孩子", "why": "家庭成员称谓" },
+    { "id": "family-spouse", "pattern": "妻子", "why": "家庭成员称谓" },
+    { "id": "secret-fill", "pattern": "MEOW_SECRET=[^R\\s]", "why": "疑似填了真实密钥" }
+  ],
+  "visibility": {
+    "rootMustBePrivate": true,
+    "license": "Apache-2.0",
+    "publishableGlobs": ["packages/*", "plugins/builtin/*"],
+    "requiredScope": "@meow/"
+  },
+  "scanSkipFiles": [
+    "package-lock.json",
+    "LICENSE",
+    "scripts/boundary-check.mjs",
+    "scripts/boundary-selftest.mjs",
+    "scripts/boundary-rules.json"
+  ],
+  "scanSkipPrefixes": [
+    "web/vendor/",
+    "node_modules/",
+    "dist/",
+    "coverage/"
+  ],
+  "walkSkipDirs": ["node_modules", ".git", "dist", "coverage", ".tmp", "tmp"]
+}

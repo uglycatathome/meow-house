@@ -1,0 +1,173 @@
+{
+  "source": "Poly Haven",
+  "license": "CC0 1.0 Universal",
+  "licenseUrl": "https://polyhaven.org/license",
+  "downloadedAt": "2026-11-15T03:39:43.395Z",
+  "models": [
+    {
+      "id": "ArmChair_01",
+      "file": "./assets/models/home/ArmChair_01/ArmChair_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "Sofa_01",
+      "file": "./assets/models/home/Sofa_01/Sofa_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "Rockingchair_01",
+      "file": "./assets/models/home/Rockingchair_01/Rockingchair_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "CoffeeTable_01",
+      "file": "./assets/models/home/CoffeeTable_01/CoffeeTable_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "WoodenTable_01",
+      "file": "./assets/models/home/WoodenTable_01/WoodenTable_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "dining_table",
+      "file": "./assets/models/home/dining_table/dining_table_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "Shelf_01",
+      "file": "./assets/models/home/Shelf_01/Shelf_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "GothicCabinet_01",
+      "file": "./assets/models/home/GothicCabinet_01/GothicCabinet_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "ClassicNightstand_01",
+      "file": "./assets/models/home/ClassicNightstand_01/ClassicNightstand_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "Ottoman_01",
+      "file": "./assets/models/home/Ottoman_01/Ottoman_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "GothicBed_01",
+      "file": "./assets/models/home/GothicBed_01/GothicBed_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "mid_century_lounge_chair",
+      "file": "./assets/models/home/mid_century_lounge_chair/mid_century_lounge_chair_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "painted_wooden_table",
+      "file": "./assets/models/home/painted_wooden_table/painted_wooden_table_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "painted_wooden_chair_01",
+      "file": "./assets/models/home/painted_wooden_chair_01/painted_wooden_chair_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "painted_wooden_cabinet",
+      "file": "./assets/models/home/painted_wooden_cabinet/painted_wooden_cabinet_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "painted_wooden_shelves",
+      "file": "./assets/models/home/painted_wooden_shelves/painted_wooden_shelves_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "painted_wooden_nightstand",
+      "file": "./assets/models/home/painted_wooden_nightstand/painted_wooden_nightstand_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "mantel_clock_01",
+      "file": "./assets/models/home/mantel_clock_01/mantel_clock_01_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "portable_cassette_player",
+      "file": "./assets/models/home/portable_cassette_player/portable_cassette_player_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "barrel_stove",
+      "file": "./assets/models/home/barrel_stove/barrel_stove_1k.gltf",
+      "files": 5
+    },
+    {
+      "id": "planter_pot_clay",
+      "file": "./assets/models/home/planter_pot_clay/planter_pot_clay_1k.gltf",
+      "files": 5
+    }
+  ],
+  "textures": [
+    {
+      "id": "herringbone_parquet",
+      "files": {
+        "Diffuse": "./assets/textures/home/herringbone_parquet_Diffuse_1k.webp",
+        "nor_gl": "./assets/textures/home/herringbone_parquet_nor_gl_1k.webp",
+        "Rough": "./assets/textures/home/herringbone_parquet_Rough_1k.webp"
+      }
+    },
+    {
+      "id": "patterned_plaster_wall",
+      "files": {
+        "Diffuse": "./assets/textures/home/patterned_plaster_wall_Diffuse_1k.webp",
+        "nor_gl": "./assets/textures/home/patterned_plaster_wall_nor_gl_1k.webp",
+        "Rough": "./assets/textures/home/patterned_plaster_wall_Rough_1k.webp"
+      }
+    },
+    {
+      "id": "fabric_pattern_07",
+      "files": {
+        "nor_gl": "./assets/textures/home/fabric_pattern_07_nor_gl_1k.webp",
+        "Rough": "./assets/textures/home/fabric_pattern_07_Rough_1k.webp"
+      }
+    },
+    {
+      "id": "velour_velvet",
+      "files": {
+        "Diffuse": "./assets/textures/home/velour_velvet_Diffuse_1k.webp",
+        "nor_gl": "./assets/textures/home/velour_velvet_nor_gl_1k.webp",
+        "Rough": "./assets/textures/home/velour_velvet_Rough_1k.webp"
+      }
+    },
+    {
+      "id": "dark_wooden_planks",
+      "files": {
+        "Diffuse": "./assets/textures/home/dark_wooden_planks_Diffuse_1k.webp",
+        "nor_gl": "./assets/textures/home/dark_wooden_planks_nor_gl_1k.webp",
+        "Rough": "./assets/textures/home/dark_wooden_planks_Rough_1k.webp"
+      }
+    },
+    {
+      "id": "painted_plaster_wall",
+      "files": {
+        "Diffuse": "./assets/textures/home/painted_plaster_wall_Diffuse_1k.webp",
+        "nor_gl": "./assets/textures/home/painted_plaster_wall_nor_gl_1k.webp",
+        "Rough": "./assets/textures/home/painted_plaster_wall_Rough_1k.webp"
+      }
+    },
+    {
+      "error": "ENOENT: source texture json not found for decrepit_wallpaper"
+    },
+    {
+      "id": "decrepit_wallpaper",
+      "files": {
+        "Diffuse": "./assets/textures/home/decrepit_wallpaper_Diffuse_1k.webp",
+        "nor_gl": "./assets/textures/home/decrepit_wallpaper_nor_gl_1k.webp",
+        "Rough": "./assets/textures/home/decrepit_wallpaper_Rough_1k.webp"
+      }
+    }
+  ]
+}

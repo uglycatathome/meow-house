@@ -1,0 +1,41 @@
+meow-house — A home for your AI agents
+Copyright 2026 The meow-house Authors
+
+本产品包含第三方软件与素材，其版权归各自作者所有，按下列许可分发。
+The following third-party components are included and distributed under their
+respective licenses.
+
+1. three.js r160
+   License: MIT
+   Copyright 2010-2023 Three.js Authors
+   https://github.com/mrdoob/three.js
+   文件：web/vendor/three.module.js、web/vendor/addons/**
+
+2. Draco 3D 几何压缩解码器
+   License: Apache-2.0
+   Copyright Google LLC
+   https://github.com/google/draco
+   文件：web/vendor/draco/draco_decoder.wasm、web/vendor/draco/draco_wasm_wrapper.js
+   说明：随 three.js 官方分发取得；许可原文需在移植时补入 web/assets/licenses/draco.txt。
+
+3. Kenney 素材包
+   License: CC0 1.0 Universal (Public Domain Dedication)
+   Author: Kenney (www.kenney.nl)
+   - Cube Pets 2.0            → web/assets/licenses/cube-pets.txt
+   - Roguelike Indoor pack    → web/assets/licenses/roguelike-indoors.txt
+   - Kenney Fonts             → web/assets/licenses/kenney-fonts.txt
+
+4. Poly Haven 贴图素材
+   License: CC0 1.0 Universal
+   https://polyhaven.org/license
+   文件：web/assets/textures/**
+   说明：来源与许可逐项记录在 web/assets/models/home/manifest.json 的
+   source / license / licenseUrl 字段中。
+
+5. 猫咪立绘与项目 logo
+   License: 保留所有权利，不在 Apache-2.0 授权范围内
+   说明：`web/assets/portraits/**` 与 logo 由项目方保留；许可状态待补充确认后更新本节。
+
+---
+商标声明：`meow-house` 名称、猫咪立绘与 logo 为项目方商标/标识，Apache-2.0
+第 6 条不授予其使用许可。

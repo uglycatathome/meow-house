@@ -1,0 +1,1657 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>Meow House · 猫的小屋</title>
+  <style>
+    @font-face{font-family:'Kenney Pixel';src:url('./assets/fonts/Kenney Pixel.ttf') format('truetype');font-display:swap}
+    @font-face{font-family:'Kenney Future';src:url('./assets/fonts/Kenney Future.ttf') format('truetype');font-display:swap}
+    :root{--ink:#fff2d0;--muted:#c8b28c;--gold:#e8bd72;--wine:#7d3134;--dark:#241a17;--portrait-w:clamp(280px,32vw,462px);--portrait-edge:2.4vw;--dock-left:26px;--dock-h:104px;--dialog-h:0}
+    *{box-sizing:border-box}
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;user-select:none;background:radial-gradient(circle at 42% 18%,#745136 0,#33241d 50%,#170f0d 100%);font-family:'Kenney Future','Microsoft YaHei','PingFang SC',sans-serif;color:var(--ink)}
+    button{font-family:inherit;color:inherit;cursor:pointer}
+    #scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+    #vignette{position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(circle at 50% 45%,transparent 44%,rgba(20,9,5,.52) 100%)}
+    #grain{position:fixed;inset:0;pointer-events:none;z-index:2;opacity:.06;background-image:repeating-linear-gradient(0deg,rgba(255,240,210,.3) 0,rgba(255,240,210,.3) 1px,transparent 1px,transparent 4px)}
+    #ui{position:fixed;inset:0;z-index:5;pointer-events:none}
+
+    /* 唯一的菜单栏：贴底、横屏、只放项目名称 / 房间索引 / 音乐 / 退出 */
+    #dock{position:absolute;left:50%;bottom:14px;z-index:12;transform:translateX(-50%);max-width:calc(100% - 24px);pointer-events:auto;display:flex;align-items:center;gap:8px;padding:7px 12px;border:9px solid transparent;border-image:url('./assets/ui/Ancient/tan.png') 6 / 9px stretch;image-rendering:pixelated;background:rgba(42,26,20,.95);box-shadow:0 8px 0 rgba(22,11,7,.45),0 18px 40px rgba(0,0,0,.45)}
+    #dock .brand{display:flex;flex-direction:column;gap:1px;padding-right:12px;margin-right:2px;border-right:2px solid rgba(232,189,114,.34);white-space:nowrap}
+    #dock .brand b{font:15px 'Kenney Pixel','Microsoft YaHei',sans-serif;letter-spacing:1.5px;color:#f0c584}
+    #dock .rooms{display:flex;gap:5px;flex-wrap:nowrap}
+    .room-btn,.dock-btn{padding:7px 11px;border:1px solid rgba(232,189,114,.42);border-radius:2px;font-size:10px;white-space:nowrap;color:#f4ddaa;background:rgba(74,46,32,.92);box-shadow:inset 0 1px 0 rgba(255,220,160,.12);transition:filter .15s,transform .15s,background .15s}
+    .room-btn:hover,.dock-btn:hover{filter:brightness(1.25);transform:translateY(-1px)}
+    .room-btn.active{background:#9a5631;border-color:#ffd38a;color:#fff4d6;box-shadow:0 0 0 1px rgba(255,211,138,.35),inset 0 1px 0 rgba(255,230,180,.25)}
+    #dock .dock-sep{width:2px;height:26px;background:rgba(232,189,114,.3);margin:0 2px}
+    .dock-btn.wine{background:#6d3033;border-color:#c87962}
+    .dock-btn.off{filter:grayscale(.7) brightness(.8)}
+
+    /* 家具名牌：常驻显示，所有可交互家具都有名字 */
+    .prop-nameplate{position:fixed;z-index:6;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;gap:2px;padding:3px 7px;font:9px 'Kenney Pixel','Microsoft YaHei',sans-serif;letter-spacing:.3px;color:#ffe9b8;white-space:nowrap;background:rgba(46,28,20,.78);border:1px solid rgba(232,189,114,.55);border-radius:2px;box-shadow:0 2px 6px rgba(0,0,0,.4);opacity:.86;transition:opacity .15s,transform .15s}
+    .prop-nameplate::after{content:'';position:absolute;left:50%;bottom:-5px;width:1px;height:5px;background:rgba(232,189,114,.6)}
+    /* 入口家具的名字下方加一枚小标，告诉玩家点进去是什么 */
+    .pn-tag{font:9px 'Kenney Pixel','Microsoft YaHei',sans-serif;letter-spacing:1.6px;padding:0 5px;line-height:12px;border-radius:2px;border:1px solid rgba(255,214,150,.6);background:rgba(122,72,32,.92);color:#ffe1a8;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+    .pn-tag[data-kind="config"]{background:rgba(46,84,64,.92);border-color:rgba(146,214,178,.6);color:#d6f2df}
+    .prop-nameplate.active{opacity:1;transform:translate(-50%,-100%) scale(1.14);background:#7d3134;color:#fff4d4;border-color:#ffdd9a}
+    .cat-nameplate{position:fixed;z-index:7;pointer-events:none;transform:translate(-50%,-100%);padding:2px 6px;font:9px 'Kenney Pixel','Microsoft YaHei',sans-serif;color:#fff3d2;white-space:nowrap;background:rgba(92,55,38,.82);border:1px solid rgba(255,214,150,.7);border-radius:9px;opacity:.95}
+    .cat-tag{position:fixed;z-index:8;pointer-events:none;transform:translate(-50%,-100%);display:none;padding:3px 8px;font:9px 'Kenney Pixel','Microsoft YaHei',sans-serif;color:#fff4d4;background:#7d3134;border:1px solid #ffdd9a;border-radius:9px}
+
+    /* 点击家具/猫咪后的手账信息卡 */
+    #info-card{position:absolute;right:18px;bottom:88px;z-index:7;width:262px;max-width:calc(100% - 36px);padding:16px 16px 14px;pointer-events:auto;display:none;border:10px solid transparent;border-image:url('./assets/ui/Colored/red.png') 6 / 10px stretch;image-rendering:pixelated;background:rgba(48,30,24,.95);box-shadow:0 10px 0 rgba(22,11,7,.4),0 22px 48px rgba(0,0,0,.5)}
+    #info-card.show{display:block}
+    #info-card h3{margin:0 0 8px;padding-right:24px;font:14px 'Kenney Pixel','Microsoft YaHei',sans-serif;color:#ffe4a6}
+    #info-card p{margin:0 0 12px;font-size:10px;line-height:1.8;color:#e5d1ad}
+    /* 黄色像素底板 + 亮字对比度只有 1.4:1，改成深棕字，并把悬停/按下做在亮度上 */
+    .game-btn{padding:7px 11px;border:4px solid transparent;border-image:url('./assets/ui/Colored/yellow.png') 5 fill / 4px stretch;font-size:10px;color:#3d2413;text-shadow:0 1px 0 rgba(255,244,206,.55);transition:filter .14s,transform .14s}
+    .game-btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
+    .game-btn:active{filter:brightness(.92);transform:translateY(0)}
+    /* 弹层关闭按钮统一钉在面板自身右上角 */
+    .pop-close{position:absolute;right:8px;top:8px;z-index:4;width:22px;height:22px;padding:0;border:1px solid rgba(232,189,114,.6);border-radius:50%;background:rgba(38,24,18,.92);box-shadow:0 2px 0 rgba(0,0,0,.4);font-size:0;color:transparent;cursor:pointer}
+    .pop-close::before,.pop-close::after{content:'';position:absolute;left:50%;top:50%;width:10px;height:1.6px;margin:-.8px 0 0 -5px;background:#e8bd72;border-radius:1px}
+    .pop-close::before{transform:rotate(45deg)}
+    .pop-close::after{transform:rotate(-45deg)}
+    .pop-close:hover{background:#6d3033;border-color:#c87962}
+    .pop-close:hover::before,.pop-close:hover::after{background:#fff0cd}
+    .toast{position:absolute;left:50%;bottom:92px;transform:translateX(-50%) translateY(8px);padding:7px 14px;font-size:10px;color:#ffe9bd;background:rgba(48,30,22,.9);border:1px solid rgba(232,189,114,.5);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none}
+    .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+    .tooltip{position:fixed;z-index:9;pointer-events:none;transform:translate(-50%,-115%);max-width:230px;padding:7px 10px;font-size:10px;line-height:1.65;color:#f6e4c2;background:rgba(32,20,15,.94);border:1px solid rgba(232,189,114,.6);opacity:0;transition:opacity .12s}
+    .tooltip b{display:block;margin-bottom:2px;font:11px 'Kenney Pixel','Microsoft YaHei',sans-serif;color:#ffe0a1}
+
+    /* === 猫咪对话：视觉小说式排版 ===
+       右侧是半身立绘（不装进任何框里，直接站在场景前），底部是一页米色纸当对话框，
+       纸内左侧嵌一张方形小像，右边是正文和选项——和参考截图一样，猫不在框里。 */
+    #cat-portrait{position:absolute;right:var(--portrait-edge);bottom:0;z-index:11;width:var(--portrait-w);pointer-events:none;display:none;filter:drop-shadow(0 16px 22px rgba(8,3,2,.55)) drop-shadow(0 0 1px rgba(0,0,0,.4))}
+    #cat-portrait.show{display:block;animation:cp-in .34s cubic-bezier(.2,.85,.3,1)}
+    @keyframes cp-in{from{opacity:0;transform:translateY(24px) scale(.985)}to{opacity:1;transform:none}}
+    #cat-portrait svg{display:block;width:100%;height:auto;overflow:visible}
+    #cat-portrait .cp-img{display:block;width:100%;height:auto;transform-origin:50% 100%;animation:cp-breathe 4.6s ease-in-out infinite}
+
+    @keyframes cp-breathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-1.6px) scaleY(1.012)}}
+    
+    /* 左缘跟随底部菜单栏（由 JS 量出 dock 左边界写进 --dock-left），右缘咬住猫咪立绘 */
+    #cat-dialog{position:absolute;left:var(--dock-left,26px);right:calc(var(--portrait-edge) + var(--portrait-w) - 36px);bottom:84px;z-index:10;pointer-events:auto;display:none}
+    #cat-dialog.show{display:block;animation:cd-in .24s ease-out}
+    @keyframes cd-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+    #cat-dialog .cd-paper{position:relative;display:grid;grid-template-columns:1fr;padding:20px 94px 14px 22px;border:2px solid #4a3223;border-radius:2px;background:linear-gradient(158deg,#faf2df 0,#f1e4c8 55%,#e7d5b4 100%);box-shadow:0 7px 0 rgba(24,12,7,.4),0 20px 40px rgba(0,0,0,.48),inset 0 0 0 4px rgba(255,252,242,.52),inset 0 0 36px rgba(150,110,64,.18)}
+    /* 旧纸的渍与纹理：压一层 multiply，别盖住文字，所以子元素要抬到 z-index:1 */
+    #cat-dialog .cd-paper::before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 84% 12%,rgba(150,105,58,.16),transparent 40%),radial-gradient(circle at 8% 92%,rgba(150,105,58,.13),transparent 38%),repeating-linear-gradient(0deg,rgba(120,86,48,.055) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+    #cat-dialog .cd-paper>*{position:relative;z-index:1}
+    #cat-dialog .cd-plate{position:absolute;left:12px;top:-31px;z-index:2;display:flex;align-items:center;gap:8px;height:30px;padding:0 12px 0 10px;border:2px solid #4a3223;border-bottom:0;border-radius:3px 3px 0 0;background:linear-gradient(180deg,#7d4f2e,#5f3a22);color:#ffeac2;box-shadow:inset 0 1px 0 rgba(255,222,170,.28),0 4px 10px rgba(0,0,0,.32)}
+    #cat-dialog .cd-name{font:13px 'Kenney Pixel','Microsoft YaHei',sans-serif;letter-spacing:1px;text-shadow:0 1px 0 rgba(40,20,12,.7)}
+    #cat-dialog .cd-role{font:10px 'Kenney Pixel','Microsoft YaHei',sans-serif;color:#f7dcb2;letter-spacing:.4px}
+    #cat-dialog .cd-state{display:inline-flex;align-items:center;gap:5px;padding-left:8px;border-left:1px solid rgba(255,222,170,.32);font:10px 'Kenney Pixel','Microsoft YaHei',sans-serif;color:#ffe6bf}
+    #cat-dialog .cd-dot{width:6px;height:6px;border-radius:50%;background:#8fd39a;box-shadow:0 0 6px rgba(143,211,154,.9)}
+    #cat-dialog .cd-dot.warn{background:#efbd63;box-shadow:0 0 6px rgba(239,189,99,.95)}
+    #cat-dialog .cd-dot.bad{background:#e07262;box-shadow:0 0 6px rgba(224,114,98,.95)}
+    #cat-dialog .cd-body{min-width:0}
+    #cat-dialog .cd-line{margin:0;min-height:62px;font-family:'Microsoft YaHei','PingFang SC',sans-serif;font-size:14.5px;line-height:2;letter-spacing:.3px;color:#3a2a1c;cursor:pointer;white-space:pre-wrap}
+    #cat-dialog .cd-caret{display:inline-block;width:7px;height:14px;margin-left:2px;background:#8a5a34;animation:cd-caret .7s steps(1) infinite;vertical-align:-2px}
+    @keyframes cd-caret{0%,50%{opacity:1}51%,100%{opacity:0}}
+    #cat-dialog .cd-options{display:flex;flex-direction:column;gap:1px;margin-top:7px;padding-top:6px;border-top:1px dashed rgba(96,64,36,.38);transition:opacity .12s ease-out}
+    #cat-dialog .cd-options:empty{display:none}
+    /* 打字期间选项先排好但藏起来：位置高度一次到位，读到最后不会被突然顶上去一截 */
+    #cat-dialog .cd-options[data-pending]{opacity:0;pointer-events:none}
+    #cat-dialog .cd-opt{position:relative;padding:6px 10px 6px 22px;text-align:left;border:0;border-radius:2px;background:transparent;font-family:'Microsoft YaHei','PingFang SC',sans-serif;font-size:13px;line-height:1.7;letter-spacing:.2px;color:#46301f;transition:background .13s,padding .13s,color .13s}
+    #cat-dialog .cd-opt::before{content:'›';position:absolute;left:8px;top:5px;font-size:15px;line-height:1.4;color:#a8703c}
+    #cat-dialog .cd-opt:hover{background:rgba(163,106,52,.15);padding-left:26px;color:#2a1a10}
+    #cat-dialog .cd-opt:hover::before{color:#8a4e1f}
+    #cat-dialog .cd-opt .cd-hint{margin-left:8px;font-size:10.5px;color:#6b5233}
+    #cat-dialog .cd-opt.setup{color:#2f5a44}
+    #cat-dialog .cd-opt.setup::before{content:'⚙';font-size:11px;top:8px;color:#4f8a68}
+    #cat-dialog .cd-opt.setup:hover{background:rgba(63,120,88,.15);color:#1d3c2c}
+    body.talking .prop-nameplate,body.talking .cat-nameplate,body.talking .cat-tag{opacity:0}
+    #cat-dialog .cd-close{position:absolute;right:46px;top:11px;z-index:3;width:30px;height:30px;border:2px solid #4a3223;border-radius:50%;background:#f6ead2;font-size:0;color:transparent;box-shadow:0 2px 0 rgba(40,22,12,.26);transition:background .14s}
+    /* 按钮得离开右边缘 52px：右侧立绘的 z-index(11) 比纸(10) 高，卡片右边缘又故意伸进立绘
+       底下 36px 做压边，贴在 right:10px 就被猫毛吃掉半个。52 > 36 才能整颗露出来。 */
+    #cat-dialog .cd-close::before,#cat-dialog .cd-close::after{content:'';position:absolute;left:50%;top:50%;width:12px;height:2px;margin:-1px 0 0 -6px;background:#5a3a26;border-radius:1px}
+    #cat-dialog .cd-close::before{transform:rotate(45deg)}
+    #cat-dialog .cd-close::after{transform:rotate(-45deg)}
+    #cat-dialog .cd-close:hover{background:#7d3134}
+    #cat-dialog .cd-close:hover::before,#cat-dialog .cd-close:hover::after{background:#fff0cd}
+
+    /* === 配置页：管家的作息表 === */
+    #config-panel{position:absolute;inset:0;z-index:13;display:none;align-items:center;justify-content:center;background:rgba(16,9,6,.76);pointer-events:auto;padding:20px}
+    #config-panel.show{display:flex}
+    #config-panel .cfg-box{width:520px;max-width:100%;max-height:calc(100vh - 40px);overflow:auto;border:10px solid transparent;border-image:url('./assets/ui/Ancient/tan.png') 6 / 10px stretch;background:rgba(42,27,20,.985);box-shadow:0 14px 0 rgba(20,10,6,.4),0 30px 60px rgba(0,0,0,.55);padding:18px 18px 14px}
+    #config-panel h2{margin:0 0 4px;font:17px 'Kenney Pixel','Microsoft YaHei',sans-serif;color:#ffe9b8;letter-spacing:.9px;text-shadow:0 1px 0 rgba(0,0,0,.55)}
+    #config-panel .cfg-sub{margin:0 0 14px;font-size:10.5px;color:#c4ad88;line-height:1.75}
+    #config-panel .cfg-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;padding:9px 11px;margin-bottom:6px;border:1px solid rgba(232,189,114,.26);background:rgba(72,45,32,.72)}
+    #config-panel .cfg-row b{display:block;font:12px 'Kenney Pixel','Microsoft YaHei',sans-serif;color:#f6e2ba;letter-spacing:.4px}
+    #config-panel .cfg-row small{display:block;margin-top:3px;font-size:9.5px;color:#b09671}
+    #config-panel .cfg-toggle{position:relative;width:38px;height:18px;border:1px solid rgba(232,189,114,.5);border-radius:10px;background:rgba(30,20,15,.85);transition:background .15s}
+    #config-panel .cfg-toggle::after{content:'';position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#8d7554;transition:transform .16s,background .16s}
+    #config-panel .cfg-toggle.on{background:#5c7d54;border-color:#a8d69a}
+    #config-panel .cfg-toggle.on::after{transform:translateX(19px);background:#eafbe0}
+    #config-panel .cfg-field{margin:12px 0 4px}
+    #config-panel .cfg-field label{display:flex;justify-content:space-between;font-size:10px;color:#e2cda6;margin-bottom:5px}
+    #config-panel .cfg-field label i{font-style:normal;color:#f0c584}
+    #config-panel input[type=range]{width:100%;height:4px;-webkit-appearance:none;appearance:none;border-radius:2px;background:linear-gradient(90deg,#b46a3c,#f0c477);outline:none}
+    #config-panel input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#fff0cd;border:1px solid #9a5631;box-shadow:0 1px 2px rgba(0,0,0,.5)}
+    #config-panel .cfg-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+
+    /* === 客厅电视：点开播投资猫的日更 ===
+       遮罩与配置页同级，屏体做成暗色 CRT：内容亮绿、末行备注暗绿。
+       数据由宿主 home-ext.js 提供（window.__home.tvSource），页面自己不发任何请求；
+       没有宿主时（独立演示）放一段样例文案占位。 */
+    #tv-panel{position:absolute;inset:0;z-index:13;display:none;align-items:center;justify-content:center;background:rgba(16,9,6,.76);pointer-events:auto;padding:20px}
+    #tv-panel.show{display:flex}
+    #tv-panel .tv-box{width:470px;max-width:100%;max-height:calc(100vh - 40px);overflow:auto;border:10px solid transparent;border-image:url('./assets/ui/Ancient/tan.png') 6 / 10px stretch;background:rgba(42,27,20,.985);box-shadow:0 14px 0 rgba(20,10,6,.4),0 30px 60px rgba(0,0,0,.55);padding:18px 18px 14px}
+    #tv-panel h2{margin:0 0 4px;font:17px 'Kenney Pixel','Microsoft YaHei',sans-serif;color:#ffe9b8;letter-spacing:.9px;text-shadow:0 1px 0 rgba(0,0,0,.55)}
+    #tv-panel .tv-sub{margin:0 0 14px;font-size:10.5px;color:#c4ad88;line-height:1.75}
+    #tv-panel .tv-screen{padding:14px 16px;border:2px solid #4a3223;background:linear-gradient(160deg,#131f15,#0a120c);box-shadow:inset 0 0 20px rgba(96,168,116,.2),0 2px 0 rgba(20,10,6,.4)}
+    #tv-panel .tv-line{margin:0;font-family:'Microsoft YaHei','PingFang SC',sans-serif;font-size:13px;line-height:1.9;letter-spacing:.3px;color:#cfe8c8;white-space:pre-wrap}
+    #tv-panel .tv-line + .tv-line{margin-top:7px}
+    #tv-panel .tv-line.tv-note{color:#8fae8b;font-size:11px}
+    #tv-panel .tv-line.err{color:#e8a08c}
+    #tv-panel .tv-meta{margin-top:12px;font:9px 'Kenney Pixel','Microsoft YaHei',sans-serif;letter-spacing:.4px;color:#7d9a7f}
+    #tv-panel .tv-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;align-items:center}
+    #config-panel .cfg-box,#tv-panel .tv-box,#exit-overlay .box{position:relative;padding-top:34px}
+
+    #exit-overlay{position:absolute;inset:0;z-index:13;display:none;align-items:center;justify-content:center;background:rgba(18,10,7,.82);pointer-events:auto}
+    #exit-overlay.show{display:flex}
+    /* 边框图不要带 fill：fill 会把浅色羊皮纸铺满内框，浅色标题压在上面对比度只有 1 左右 */
+    #exit-overlay .box{width:300px;padding:26px;text-align:center;border:10px solid transparent;border-image:url('./assets/ui/Ancient/tan.png') 6 / 10px stretch;background:rgba(48,30,22,.96)}
+    #exit-overlay h2{margin:0 0 10px;font:16px 'Kenney Pixel','Microsoft YaHei',sans-serif;color:#ffe4a6}
+    #exit-overlay p{margin:0 0 18px;font-size:10px;line-height:1.8;color:#e5d1ad}
+    #exit-overlay .row{display:flex;gap:8px;justify-content:center}
+
+    #loading{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:radial-gradient(circle at 50% 35%,#6b4a32,#241812 75%);transition:opacity .6s}
+    #loading.hide{opacity:0;pointer-events:none}
+    .load-logo{width:74px;height:74px;object-fit:contain;image-rendering:pixelated}
+    .load-title{font:22px 'Kenney Pixel','Microsoft YaHei',sans-serif;letter-spacing:2px;color:#ffe4a6}
+    .load-sub{font-size:10px;color:#dcc9a6}
+    .load-bar{width:230px;height:10px;background:rgba(0,0,0,.4);border:1px solid rgba(232,189,114,.5)}
+    .load-bar i{display:block;width:0;height:100%;background:linear-gradient(90deg,#b46a3c,#f0c477);transition:width .2s}
+    /* 窄一点的横屏：面板往左上收，别把底部菜单栏右端的退出按钮盖住 */
+    @media(max-width:1180px){:root{--portrait-w:clamp(260px,30vw,380px);--portrait-edge:1.6vw}}
+    @media(max-height:800px){:root{--portrait-w:clamp(240px,28vw,390px)}#cat-dialog{bottom:78px}}
+    @media(max-width:960px){#dock{gap:5px;padding:7px 8px;bottom:8px}#dock .brand{display:none}.room-btn,.dock-btn{padding:6px 7px;font-size:9px}#dock .rooms{overflow-x:auto;max-width:62vw}.prop-nameplate{font-size:8px;padding:2px 5px}#info-card{right:10px;bottom:76px;width:230px}
+      #cat-dialog{right:12px;bottom:74px}
+      #cat-dialog .cd-paper{grid-template-columns:1fr;padding:18px 84px 12px}
+      #cat-dialog .cd-close{right:40px;top:9px;width:26px;height:26px}
+      #cat-dialog .cd-name{font-size:12px}#cat-dialog .cd-line{font-size:12px;min-height:48px}
+      #cat-dialog .cd-opt{font-size:11.5px;padding:5px 8px 5px 20px}
+      #config-panel .cfg-box{padding:14px 12px 12px}}
+    /* 手机竖屏：底部菜单铺满两行（房间 4×2，一间都不裁）、猫咪立绘贴在对话框上沿从纸后探出、
+       弹层吃满可见视口。关闭按钮的尺寸锁在 boards.css——面板样式是后注入的，那边才是最终裁量。 */
+    @media(max-width:600px) and (orientation:portrait){
+      :root{--portrait-w:clamp(96px,27vw,152px);--portrait-edge:8px;--dock-h:150px}
+      /* 手机浏览器工具栏会吃掉 100vh 的底部：按可见视口收，菜单栏才不会被压到工具栏下面 */
+      #ui{height:100dvh}
+      #dock{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));transform:none;max-width:none;justify-content:center;flex-wrap:wrap;gap:6px;padding:6px 8px;overflow:visible}
+      /* 房间索引铺成 4×2：8 间屋子全部露出来，不用横滑，也不会在右边留着半个按钮 */
+      #dock .rooms{flex:1 1 100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;max-width:none;overflow:visible;padding-bottom:0}
+      #dock .rooms .room-btn{width:100%;min-width:0;padding:8px 4px;font-size:11px}
+      #dock .dock-sep{display:none}
+      .room-btn,.dock-btn{min-height:36px;padding:8px 10px;font-size:11px}
+      /* 立绘底边咬住纸上沿（z-index 低于纸），像站在纸后说话；纸一长高它就跟着往上让 */
+      #cat-portrait{right:10px;top:auto;bottom:calc(var(--dock-h) + var(--dialog-h) + 2px);width:var(--portrait-w);z-index:9;transition:bottom .18s ease-out}
+      #info-card{left:8px;right:8px;bottom:calc(var(--dock-h) + 4px);width:auto}
+      #cat-dialog{left:8px;right:8px;bottom:calc(var(--dock-h) + 4px)}
+      #cat-dialog .cd-paper{padding:18px 54px 14px}
+      /* 竖屏时立绘挪到纸上方，不再压着右边缘，按钮可以回到右边 */
+      #cat-dialog .cd-close{right:8px;top:8px;width:28px;height:28px}
+      #cat-dialog .cd-line{font-size:14px;line-height:1.8;min-height:44px}
+      #cat-dialog .cd-opt{font-size:13px;padding:8px 10px 8px 20px}
+      /* 面板打开时菜单栏被遮罩盖住，不用再给它留位置，面板直接吃满可见高度 */
+      #config-panel,#tv-panel,#furn-panel{align-items:flex-end;padding:10px 10px calc(10px + env(safe-area-inset-bottom))}
+      #config-panel .cfg-box,#tv-panel .tv-box,#furn-panel .fp-box{width:100%;max-height:calc(100vh - 60px);max-height:calc(100dvh - 30px - env(safe-area-inset-bottom));padding:16px 12px 12px}
+      #config-panel .cfg-sub,#tv-panel .tv-sub,#furn-panel .fp-sub{font-size:11.5px;line-height:1.7}
+      #config-panel .cfg-row b,#furn-panel .fp-row b{font-size:13px}
+      #config-panel .cfg-row,#furn-panel .fp-row{padding:10px}
+      #tv-panel .tv-line{font-size:14px;line-height:1.8}
+      #furn-panel input[type='text'],#furn-panel input[type='email'],#furn-panel select,#furn-panel textarea{font-size:16px;padding:9px}
+      .game-btn,#furn-panel .fp-btn:not(.fp-close){min-height:34px}
+      .pop-close{width:26px;height:26px;min-width:26px;min-height:26px;right:10px;top:10px}
+      /* 滑块拇指放大到 18px：手机上 13px 的圆点不好拖 */
+      #config-panel input[type=range]::-webkit-slider-thumb{width:18px;height:18px}
+      .prop-nameplate.is-decor{display:none}
+      .prop-nameplate{font-size:8px;padding:2px 5px}
+      .cat-nameplate{font-size:8px;padding:2px 5px}
+      .load-bar{width:min(230px,72vw)}
+    }
+  </style>
+  <script type="importmap">
+  {"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas><div id="vignette"></div><div id="grain"></div>
+  <div id="ui">
+    <nav id="dock">
+      <div class="brand"><b>MIMI HOUSE</b></div>
+      <div class="rooms" id="room-index"></div>
+      <span class="dock-sep"></span>
+      <button class="dock-btn" id="music-btn" title="音乐开关">♫ 音乐 开</button>
+      <button class="dock-btn wine" id="exit-btn" title="退出">退出</button>
+    </nav>
+    <aside id="info-card"><button class="pop-close" id="info-close" title="关上" aria-label="关上"></button><h3 id="info-title">家里的角落</h3><p id="info-text"></p><button class="game-btn" id="cat-action">知道了</button></aside>
+    <aside id="cat-portrait" aria-hidden="true"></aside>
+    <section id="cat-dialog">
+      <div class="cd-paper">
+        <div class="cd-plate">
+          <span class="cd-name" id="cd-name"></span><span class="cd-role" id="cd-role"></span>
+          <span class="cd-state"><i class="cd-dot" id="cd-dot"></i><span id="cd-state-text"></span></span>
+        </div>
+        <div class="cd-body">
+          <p class="cd-line" id="cd-line"></p>
+          <div class="cd-options" id="cd-options"></div>
+        </div>
+        <button class="cd-close" id="cd-close" title="先不聊了">×</button>
+      </div>
+    </section>
+    <div id="config-panel">
+      <div class="cfg-box">
+        <button class="pop-close" id="cfg-cancel" title="关上" aria-label="关上"></button>
+        <h2>管家的作息表</h2>
+        <p class="cfg-sub">每只猫负责一摊事。开关决定它今天出不出门巡游；脚步快慢会马上反映到屋里。</p>
+        <div id="cfg-rows"></div>
+        <div class="cfg-field"><label>巡游脚步 <i id="cfg-speed-val">慢悠悠</i></label><input type="range" id="cfg-speed" min="0.12" max="0.46" step="0.02" value="0.24"></div>
+        <div class="cfg-field"><label>晨报送达 <i id="cfg-clock-val">07:00</i></label><input type="range" id="cfg-clock" min="5" max="10" step="1" value="7"></div>
+        <div class="cfg-actions"><button class="game-btn" id="cfg-save">抄进簿子</button></div>
+      </div>
+    </div>
+    <div id="tv-panel">
+      <div class="tv-box">
+        <button class="pop-close" id="tv-close" title="关上" aria-label="关上"></button>
+        <h2>餐厅电视 · 投资猫日报</h2>
+        <p class="tv-sub">投资猫每个交易日收盘后把市场环境与位置温度播在这里；只描述当前状态，不构成投资建议。</p>
+        <div class="tv-screen" id="tv-screen"><p class="tv-line">正在调台……</p></div>
+        <div class="tv-actions" id="tv-actions"></div>
+      </div>
+    </div>
+    <div class="toast" id="toast"></div><div class="cat-tag" id="cat-tag"></div>
+    <div id="exit-overlay"><div class="box"><button class="pop-close" id="exit-cancel" title="关上" aria-label="关上"></button><h2>今天就到这里吧</h2><p id="exit-note">壁炉还留着余温，猫咪们会慢慢散步等你回来。</p><div class="row"><button class="game-btn" id="exit-confirm">确认退出</button></div></div></div>
+  </div>
+  <div class="tooltip" id="tooltip"></div>
+  <div id="loading"><img class="load-logo" src="./assets/sprites/cat-top.png" alt="加载中"><div class="load-title">MIMI HOUSE</div><div class="load-sub" id="load-sub">正在铺木地板、挂窗帘、点亮壁炉…</div><div class="load-bar"><i id="load-bar"></i></div></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
+    import { CAT_RADIUS, MIN_CAT_DISTANCE, createLayout, randomFreePoint, canOccupyStatic, setCatPath, stepCat, resolveCatOverlap } from './home-logic.js';
+
+    // === CONFIG ===
+    const CONFIG = {
+      step: 1 / 60,
+      catScale: .42,
+      catSpeed: .24,
+      mixerTimeScale: .40,
+      wallHeight: .92,
+      innerWallHeight: .58,
+      // 门套统一高过猫（实测猫高 0.73），门楣底净高 0.82，猫穿门不会再顶头。
+      doorFrameHeight: .92,
+      lintelThickness: .10,
+      wallThickness: .10,
+      cameraZoom: 1.0,
+      maxPixelRatio: 1.5,
+      shadowMapSize: 2048
+    };
+    // glTF 模型的正面基准：若椅子/沙发看起来背对目标，把这里改成 Math.PI 即可整体翻转。
+    const MODEL_FRONT = 0;
+    const DOOR_FRAME_HEIGHT = CONFIG.doorFrameHeight;
+    const LINTEL_THICKNESS = CONFIG.lintelThickness;
+    const facing = (x, z, tx, tz) => Math.atan2(tx - x, tz - z) + MODEL_FRONT;
+    const $ = s => document.querySelector(s);
+    const canvas = $('#scene'), tooltip = $('#tooltip'), toastEl = $('#toast'), catTag = $('#cat-tag');
+    const loading = $('#loading'), loadBar = $('#load-bar'), loadSub = $('#load-sub');
+    let audioOn = true, audioCtx = null, ambienceTimer = null, hoveredCat = null, selectedCat = null, hoveredHotspot = null;
+    let lastTime = performance.now(), accumulator = 0, elapsed = 0, viewPreset = null;
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, CONFIG.maxPixelRatio));
+    renderer.setClearColor(0x000000, 0);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.22;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x241812, 30, 68);
+    const aspect0 = innerWidth / innerHeight;
+    const camera = new THREE.OrthographicCamera(-6.05 * aspect0, 6.05 * aspect0, 6.05, -6.05, .1, 120);
+    camera.position.set(21, 18, 20.5);
+    camera.zoom = CONFIG.cameraZoom;
+    camera.lookAt(9, 0, 4.5);
+    camera.updateProjectionMatrix();
+    const controls = new OrbitControls(camera, canvas);
+    controls.target.set(9, 0, 4.5);
+    controls.enableDamping = true; controls.dampingFactor = .08; controls.enablePan = false;
+    controls.minPolarAngle = .45; controls.maxPolarAngle = 1.22;
+    controls.minAzimuthAngle = -1.0; controls.maxAzimuthAngle = 1.0;
+    controls.minZoom = .68; controls.maxZoom = 2.3;
+    controls.addEventListener('start', () => { viewPreset = null; });
+
+    // 暖色家居灯光：壁炉、餐厅吊灯、书房台灯、卧室与阳光房。
+    scene.add(new THREE.HemisphereLight(0xffe1b8, 0x3d2a22, 1.55));
+    const sun = new THREE.DirectionalLight(0xffd39a, 2.5);
+    sun.position.set(2, 16, 7); sun.castShadow = true;
+    sun.shadow.mapSize.set(CONFIG.shadowMapSize, CONFIG.shadowMapSize);
+    sun.shadow.camera.left = -12; sun.shadow.camera.right = 28;
+    sun.shadow.camera.top = 20; sun.shadow.camera.bottom = -12;
+    sun.shadow.camera.near = .5; sun.shadow.camera.far = 50; sun.shadow.bias = -.0007;
+    scene.add(sun);
+    [[2.0, 1.1, 6.7, 0xff9a4d, 24], [8.4, 1.7, 2.3, 0xffd0a0, 15], [10.0, 1.5, 7.2, 0xffc27a, 13],
+     [14.0, 1.4, 2.4, 0xffb070, 11], [15.0, 1.5, 7.1, 0xffca8c, 11], [4.0, 1.5, 8.0, 0xffb878, 9]].forEach(p => {
+      const l = new THREE.PointLight(p[3], p[4], 6, 2); l.position.set(p[0], p[1], p[2]); scene.add(l);
+    });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x2b1c17, roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -.18; ground.receiveShadow = true; scene.add(ground);
+
+    // === 横屏不规则大户型：北排三间 + 双格宽中央走廊 + 南排三间，带凸窗、凹口与侧翼 ===
+    // 18 列 × 9 行，去掉四角与南侧凹口，外轮廓不是矩形。
+    const CUTS = new Set(['1,1', '2,1', '15,1', '16,1', '1,8', '2,8', '15,8', '16,8', '7,8', '8,8']);
+    function roomCodeAt(x, z) {
+      if (CUTS.has(x + ',' + z)) return ' ';
+      if (z === 0) return x >= 2 && x <= 4 ? 'K' : x >= 7 && x <= 9 ? 'D' : x >= 13 && x <= 15 ? 'B' : ' ';
+      if (x === 0) return z === 4 || z === 5 ? 'H' : z === 6 ? 'L' : ' ';
+      if (x === 17) return (z >= 2 && z <= 3) || (z >= 6 && z <= 7) ? (z <= 3 ? 'B' : 'G') : ' ';
+      if (z <= 3) return x <= 5 ? 'K' : x <= 10 ? 'D' : 'B';
+      if (z <= 5) return 'H';
+      return x <= 7 ? 'L' : x <= 12 ? 'S' : 'G';
+    }
+    const rows = [];
+    for (let z = 0; z < 9; z++) { let row = ''; for (let x = 0; x < 18; x++) row += roomCodeAt(x, z); rows.push(row); }
+    const cells = createLayout(rows);
+    const roomNames = { K: '厨房', D: '餐厅', B: '卧室', H: '门厅走廊', L: '客厅', S: '书房', G: '阳光房' };
+    const roomCenters = {};
+    cells.forEach(c => { (roomCenters[c.room] ||= []).push({ x: c.x + .5, z: c.z + .5 }); });
+    const roomAnchor = {};
+    Object.entries(roomCenters).forEach(([room, pts]) => {
+      roomAnchor[room] = pts.reduce((a, p) => ({ x: a.x + p.x / pts.length, z: a.z + p.z / pts.length }), { x: 0, z: 0 });
+    });
+    const roomOf = (x, z) => { const c = cells.find(v => v.x === Math.floor(x) && v.z === Math.floor(z)); return c ? c.room : null; };
+    const obstacles = [], propBoxes = [], wallBoxes = [];
+    // 所有摆放过的家具（含 collision:false 的桌面摆件），供体检接口检查悬空与越界。
+    const allProps = [];
+    const logicCtx = { cells, obstacles, speed: CONFIG.catSpeed, margin: CAT_RADIUS + .04 };
+    const FIRE = { x: 1.6, z: 6.6 };
+    function overlapRect(a, b) {
+      const ox = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+      const oz = Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ);
+      return ox > 0 && oz > 0 ? { ox, oz, area: ox * oz } : null;
+    }
+
+    // 资源准备
+    const manager = new THREE.LoadingManager();
+    manager.onProgress = (url, loaded, total) => { loadBar.style.width = Math.round(loaded / total * 94) + '%'; loadSub.textContent = '正在布置家 ' + loaded + ' / ' + total; };
+    manager.onError = url => console.warn('资产加载失败', url);
+    const loader = new GLTFLoader(manager);
+    // 几何走 Draco：21 件家具的 .bin 从 4.12MB 压到 0.35MB（11 倍），首屏少下 3.7MB。
+    // 解码器只有 wasm 版（192KB + 58KB wrapper），不支持 wasm 的浏览器会直接拿不到模型——
+    // 2026 年的浏览器没有这种，真要兜底再把 draco_decoder.js 放回 vendor/draco。
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('./vendor/draco/');
+    dracoLoader.setWorkerLimit(2);
+    loader.setDRACOLoader(dracoLoader);
+    const textureLoader = new THREE.TextureLoader(manager);
+    const models = {}, textures = {};
+    async function loadTexture(key, path, srgb = true) {
+      const t = await textureLoader.loadAsync(path);
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      textures[key] = t;
+    }
+    function textureClone(key, repeatX = 1, repeatY = 1, srgb = true) {
+      const t = textures[key].clone(); t.needsUpdate = true;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeatX, repeatY);
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      return t;
+    }
+    function materialFrom(id, color, repeatX = 1, repeatY = 1, normalId = null, roughId = null) {
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: .84, metalness: 0 });
+      mat.map = textureClone(id, repeatX, repeatY, true);
+      if (normalId && textures[normalId]) { mat.normalMap = textureClone(normalId, repeatX, repeatY, false); mat.normalScale.set(.32, .32); }
+      if (roughId && textures[roughId]) mat.roughnessMap = textureClone(roughId, repeatX, repeatY, false);
+      return mat;
+    }
+    function setShadow(root) { root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.isSkinnedMesh) o.frustumCulled = false; } }); }
+
+    let floorMatLiving, floorMatDark, wallMat, wallAccentMat, woodMat, rugMat;
+    function buildMaterials() {
+      floorMatLiving = materialFrom('herringbone_parquet_Diffuse_1k.webp', 0xf2d2a4, 1, 1, 'herringbone_parquet_nor_gl_1k.webp', 'herringbone_parquet_Rough_1k.webp');
+      floorMatDark = materialFrom('dark_wooden_planks_Diffuse_1k.webp', 0xd7b083, 1, 1, 'dark_wooden_planks_nor_gl_1k.webp', 'dark_wooden_planks_Rough_1k.webp');
+      wallMat = materialFrom('painted_plaster_wall_Diffuse_1k.webp', 0xf0d6ad, 2, 1, 'painted_plaster_wall_nor_gl_1k.webp', 'painted_plaster_wall_Rough_1k.webp');
+      wallAccentMat = materialFrom('decrepit_wallpaper_Diffuse_1k.webp', 0xd9b384, 2, 1, 'decrepit_wallpaper_nor_gl_1k.webp', 'decrepit_wallpaper_Rough_1k.webp');
+      woodMat = new THREE.MeshStandardMaterial({ color: 0x5a3a28, roughness: .72, metalness: 0 });
+      rugMat = materialFrom('velour_velvet_Diffuse_1k.webp', 0xb85e53, 2, 1.5, 'velour_velvet_nor_gl_1k.webp', 'velour_velvet_Rough_1k.webp');
+    }
+    function buildFloors() {
+      const floorGeo = new THREE.PlaneGeometry(1, 1); floorGeo.rotateX(-Math.PI / 2);
+      const baseGeo = new THREE.BoxGeometry(1, .14, 1);
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x4c3023, roughness: .9 });
+      const base = new THREE.InstancedMesh(baseGeo, baseMat, cells.length);
+      base.receiveShadow = true;
+      const groups = { parquet: [], dark: [] };
+      cells.forEach((c, i) => {
+        const m = new THREE.Matrix4().makeTranslation(c.x + .5, -.07, c.z + .5); base.setMatrixAt(i, m);
+        (c.room === 'K' || c.room === 'H' ? groups.dark : groups.parquet).push(c);
+      });
+      base.instanceMatrix.needsUpdate = true; scene.add(base);
+      function addFloorGroup(list, mat) {
+        const inst = new THREE.InstancedMesh(floorGeo, mat, list.length); inst.receiveShadow = true;
+        list.forEach((c, i) => inst.setMatrixAt(i, new THREE.Matrix4().makeTranslation(c.x + .5, .015, c.z + .5)));
+        inst.instanceMatrix.needsUpdate = true; scene.add(inst);
+      }
+      addFloorGroup(groups.parquet, floorMatLiving);
+      addFloorGroup(groups.dark, floorMatDark);
+    }
+    function rectFromSegment(x, z, axis, length, thickness = .1) {
+      return axis === 'x'
+        ? { minX: x, maxX: x + length, minZ: z - thickness / 2, maxZ: z + thickness / 2 }
+        : { minX: x - thickness / 2, maxX: x + thickness / 2, minZ: z, maxZ: z + length };
+    }
+    // 门框只做木柱和门楣，柱子加入 wallBoxes 供家具避让，但不加入 obstacles，猫可以穿行。
+    function addWallSegment(x, z, axis, length, type = 'solid', inner = false, outer = false, accent = false) {
+      const thickness = CONFIG.wallThickness;
+      const height = inner ? CONFIG.innerWallHeight : CONFIG.wallHeight;
+      const mat = accent ? wallAccentMat : wallMat;
+      if (type === 'door') {
+        // 门框必须高过猫：猫站高约 0.73，而内墙只有 0.58 高。
+        // 所以门套不做成跟墙一样矮，而是统一抬到 0.92，门楣底留 0.82 净高，
+        // 否则猫钻门洞时整个脑袋会从门楣里穿出去。
+        const doorHeight = Math.max(height, DOOR_FRAME_HEIGHT);
+        const lintelBottom = doorHeight - LINTEL_THICKNESS;
+        [[0], [length - .12]].forEach(([off]) => {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(.12, doorHeight, .16), woodMat);
+          if (axis === 'x') post.position.set(x + off + .06, doorHeight / 2, z); else post.position.set(x, doorHeight / 2, z + off + .06);
+          post.castShadow = true; scene.add(post);
+          const pb = axis === 'x'
+            ? { minX: x + off, maxX: x + off + .12, minZ: z - .08, maxZ: z + .08 }
+            : { minX: x - .08, maxX: x + .08, minZ: z + off, maxZ: z + off + .12 };
+          pb.kind = 'wall'; pb.type = 'door'; pb.outer = outer; wallBoxes.push(pb);
+          // 门楣底高 = 猫能不能过门的关键尺寸，记下来给体检接口用。
+          pb.postHeight = doorHeight; pb.lintelBottom = lintelBottom; pb.doorway = { axis, length };
+        });
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? length : .16, LINTEL_THICKNESS, axis === 'x' ? .16 : length), woodMat);
+        if (axis === 'x') lintel.position.set(x + length / 2, lintelBottom + LINTEL_THICKNESS / 2, z); else lintel.position.set(x, lintelBottom + LINTEL_THICKNESS / 2, z + length / 2);
+        lintel.castShadow = true; scene.add(lintel);
+        return;
+      }
+      if (type === 'window') {
+        const lower = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? length : thickness, .34, axis === 'x' ? thickness : length), mat);
+        const upper = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? length : thickness, .16, axis === 'x' ? thickness : length), mat);
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? length - .12 : thickness + .02, .38, axis === 'x' ? thickness + .02 : length - .12), new THREE.MeshPhysicalMaterial({ color: 0xa9c8bd, transparent: true, opacity: .42, roughness: .18, depthWrite: false }));
+        [[lower, .17], [glass, .55], [upper, .84]].forEach(([mesh, y]) => {
+          if (axis === 'x') mesh.position.set(x + length / 2, y, z); else mesh.position.set(x, y, z + length / 2);
+          mesh.castShadow = y !== .55; mesh.receiveShadow = true; scene.add(mesh);
+        });
+        const wr = rectFromSegment(x, z, axis, length, .16); wr.kind = 'wall'; wr.type = type; wr.outer = outer; wallBoxes.push(wr);
+        return;
+      }
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? length : thickness, height, axis === 'x' ? thickness : length), mat);
+      if (axis === 'x') wall.position.set(x + length / 2, height / 2, z); else wall.position.set(x, height / 2, z + length / 2);
+      wall.castShadow = true; wall.receiveShadow = true; scene.add(wall);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? length : thickness + .04, .055, axis === 'x' ? thickness + .04 : length), woodMat);
+      if (axis === 'x') cap.position.set(x + length / 2, height + .025, z); else cap.position.set(x, height + .025, z + length / 2);
+      cap.castShadow = true; scene.add(cap);
+      const wr = rectFromSegment(x, z, axis, length, thickness + .06); wr.kind = 'wall'; wr.type = type; wr.outer = outer; wallBoxes.push(wr);
+      if (inner) obstacles.push(wr);
+    }
+    function boundaryEdges() {
+      const set = new Set(cells.map(c => c.x + ',' + c.z));
+      const has = (x, z) => set.has(x + ',' + z);
+      const edges = [];
+      cells.forEach(c => {
+        if (!has(c.x, c.z - 1)) edges.push({ x: c.x, z: c.z, axis: 'x' });
+        if (!has(c.x + 1, c.z)) edges.push({ x: c.x + 1, z: c.z, axis: 'z' });
+        if (!has(c.x, c.z + 1)) edges.push({ x: c.x, z: c.z + 1, axis: 'x' });
+        if (!has(c.x - 1, c.z)) edges.push({ x: c.x, z: c.z, axis: 'z' });
+      });
+      return edges;
+    }
+    // 显式门洞：每个房间都有通向走廊的门，房间之间也留有侧门。
+    const DOOR_KEYS = new Set([
+      '3,4,x', '8,4,x', '13,4,x',          // 北排 → 走廊
+      '4,6,x', '10,6,x', '14,6,x',        // 走廊 → 南排
+      '6,2,z', '11,2,z',                  // 北排房间之间
+      '8,7,z', '13,7,z'                   // 南排房间之间
+    ]);
+    const FRONT_DOOR = '10,9,x';
+    function buildWalls() {
+      boundaryEdges().forEach((e, i) => {
+        const key = e.x + ',' + e.z + ',' + e.axis;
+        const type = key === FRONT_DOOR ? 'door' : (i % 4 === 1 ? 'window' : 'solid');
+        addWallSegment(e.x, e.z, e.axis, 1, type, false, true, i % 9 === 3);
+      });
+      cells.forEach(c => {
+        const right = roomOf(c.x + 1, c.z), down = roomOf(c.x, c.z + 1);
+        if (right && right !== c.room) {
+          const x = c.x + 1, z = c.z, open = DOOR_KEYS.has(x + ',' + z + ',z');
+          addWallSegment(x, z, 'z', 1, open ? 'door' : 'solid', true, false, (x + z) % 5 === 0);
+        }
+        if (down && down !== c.room) {
+          const x = c.x, z = c.z + 1, open = DOOR_KEYS.has(x + ',' + z + ',x');
+          addWallSegment(x, z, 'x', 1, open ? 'door' : 'solid', true, false, (x + z) % 6 === 0);
+        }
+      });
+    }
+    function addRug(x, z, w, d, rot = 0) {
+      const geo = new THREE.PlaneGeometry(w, d); geo.rotateX(-Math.PI / 2);
+      const rug = new THREE.Mesh(geo, rugMat); rug.position.set(x, .025, z); rug.rotation.y = rot; rug.receiveShadow = true; scene.add(rug);
+      // 细暗金包边代替亮圆环，避免在地毯周围出现像"选中光环"一样的干扰。
+      const edgeMat = new THREE.MeshStandardMaterial({ color: 0x8a6038, roughness: .9 });
+      [[0, d / 2, w, .035], [0, -d / 2, w, .035]].forEach(([ox, oz, ew, ed]) => {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(ew, .012, ed), edgeMat);
+        bar.position.set(x + ox, .033, z + oz); bar.rotation.y = rot; scene.add(bar);
+      });
+      [[w / 2, 0, .035, d], [-w / 2, 0, .035, d]].forEach(([ox, oz, ew, ed]) => {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(ew, .012, ed), edgeMat);
+        bar.position.set(x + ox, .033, z + oz); bar.rotation.y = rot; scene.add(bar);
+      });
+    }
+
+    // === 家具与热点：所有可交互家具自动获得常驻名牌 ===
+    const hotspots = [], hitTargets = [], hotspotRings = [];
+    let flame = null;
+    function addHotspot(data) {
+      const sphere = new THREE.Mesh(new THREE.SphereGeometry(data.r || .6, 12, 8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+      sphere.position.set(data.x, .6, data.z);
+      const ring = new THREE.Mesh(new THREE.RingGeometry((data.r || .6) * .62, (data.r || .6) * .82, 28), new THREE.MeshBasicMaterial({ color: 0xffd58a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(data.x, .05, data.z);
+      scene.add(sphere, ring);
+      const plate = document.createElement('div'); plate.className = 'prop-nameplate';
+      // 纯装饰家具的名牌在竖屏里藏掉，只留 10 件功能家具，避免挤成一团。
+      if (!data.action) plate.classList.add('is-decor');
+      const plateTitle = document.createElement('span'); plateTitle.className = 'pn-title'; plateTitle.textContent = data.title;
+      plate.appendChild(plateTitle);
+      // 入口家具（数据 / 配置）在名字下方挂一枚小标，比只改名字更容易被看见。
+      if (data.tag) {
+        const plateTag = document.createElement('span'); plateTag.className = 'pn-tag';
+        plateTag.dataset.kind = data.tagKind || 'data'; plateTag.textContent = data.tag;
+        plate.appendChild(plateTag);
+      }
+      $('#ui').appendChild(plate);
+      const hotspot = { ...data, sphere, ring, plate }; sphere.userData.hotspot = hotspot;
+      hitTargets.push(sphere); hotspotRings.push(ring); hotspots.push(hotspot);
+      return hotspot;
+    }
+    function addProp(id, x, z, opts = {}) {
+      // 无论模型是否加载成功，热点与名牌都存在，确保每个可交互家具有名字。
+      const attachedHotspot = opts.hotspot ? addHotspot({ x, z, ...opts.hotspot }) : null;
+      const src = models[id]; if (!src) return null;
+      const holder = new THREE.Group();
+      holder.add(src.scene.clone(true));
+      holder.rotation.y = opts.rot || 0;
+      holder.updateMatrixWorld(true);
+      const raw = new THREE.Box3().setFromObject(holder);
+      const size = raw.getSize(new THREE.Vector3());
+      const target = opts.width || 1;
+      const sxz = target / Math.max(size.x, size.z, .001);
+      // 俯视微缩场景统一压低家具高度：高背椅、书架、床头板不会越过墙体，避免"穿墙"错觉。
+      const sy = Math.min(sxz, (opts.maxHeight || .74) / Math.max(size.y, .001));
+      holder.scale.set(sxz, sy, sxz);
+      holder.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(holder);
+      holder.position.set(x - (box.min.x + box.max.x) / 2, -box.min.y + (opts.y || 0), z - (box.min.z + box.max.z) / 2);
+      holder.updateMatrixWorld(true);
+
+      // 靠墙吸附：把柜子背面贴到墙面，留一条细缝（墙体半厚 .08 + 缝隙），
+      // 这样既真的靠墙，又不会与墙体包围盒重叠被自动推离。
+      // 只挑默认视角看得见、点得到的墙（北墙/西墙），不往近处那两面墙背后塞。
+      if (opts.wall) {
+        const [side, at] = opts.wall, gap = opts.gap ?? .13;
+        const b = new THREE.Box3().setFromObject(holder);
+        let dx = 0, dz = 0;
+        if (side === 'north') dz = at + gap - b.min.z;
+        else if (side === 'south') dz = at - gap - b.max.z;
+        else if (side === 'west') dx = at + gap - b.min.x;
+        else if (side === 'east') dx = at - gap - b.max.x;
+        holder.position.x += dx; holder.position.z += dz;
+        holder.updateMatrixWorld(true);
+        if (attachedHotspot) {
+          attachedHotspot.x += dx; attachedHotspot.z += dz;
+          attachedHotspot.sphere.position.x += dx; attachedHotspot.sphere.position.z += dz;
+          attachedHotspot.ring.position.x += dx; attachedHotspot.ring.position.z += dz;
+        }
+      }
+
+      setShadow(holder); scene.add(holder);
+      allProps.push({ id, label: opts.label || id, holder, collision: opts.collision !== false, mounted: !!opts.mounted, y: opts.y || 0 });
+      if (opts.collision !== false) {
+        const finalBox = new THREE.Box3().setFromObject(holder);
+        const cx = (finalBox.min.x + finalBox.max.x) / 2, cz = (finalBox.min.z + finalBox.max.z) / 2;
+        if (attachedHotspot) { attachedHotspot.x = cx; attachedHotspot.z = cz; }
+        const label = opts.label || (id + '#' + (propBoxes.length + 1));
+        const rect = { minX: finalBox.min.x + .04, maxX: finalBox.max.x - .04, minZ: finalBox.min.z + .04, maxZ: finalBox.max.z - .04, kind: 'prop', name: label };
+        obstacles.push(rect);
+        propBoxes.push({ id, label, x: cx, z: cz, room: roomOf(cx, cz), width: target, rot: opts.rot || 0, rect, holder, hotspot: attachedHotspot, wall: opts.wall ? opts.wall[0] : null });
+      }
+      return holder;
+    }
+    function buildFurniture() {
+      // 厨房 K：北墙是一整排，碗柜与香料架都真正贴墙站好，背面朝墙、开口朝向屋里。
+      addProp('painted_wooden_shelves', 2.6, .4, { width: .7, rot: 0, wall: ['north', 0], hotspot: { r: .58, lift: .14, title: '香料架', desc: '厨房里的小架子，藏着猫咪偷吃的零食。' } });
+      addProp('painted_wooden_cabinet', 4.35, .4, { width: .7, rot: 0, wall: ['north', 0], hotspot: { r: .58, title: '旧碗柜', desc: '茶杯和果酱整齐地排在里面。' } });
+      // 报纸桌靠西墙放：西墙只有 z 2~4 这段是实墙，正好避开北侧的折墙和南侧门洞。
+      // 桌身转 90° 让长边顺墙，椅子拉在东侧，座钟直接摆在这张桌上（桌面高 0.351）。
+      addProp('WoodenTable_01', 1.45, 3.2, { width: 1.15, rot: Math.PI / 2, wall: ['west', 1], hotspot: { r: .72, lift: .3, title: '今晨的报纸', desc: '刚送来的晨报还带着油墨味，翻两页就困。' } });
+      addProp('painted_wooden_chair_01', 2.15, 3.2, { width: .5, rot: facing(2.15, 3.2, 1.6, 3.2) });
+      addProp('planter_pot_clay', 3.45, .58, { width: .38 });
+
+      // 餐厅 D：长桌 + 四把同款椅子，统一朝向桌心，避免哥特高背椅越过矮墙。
+      addRug(8.3, 2.2, 2.4, 1.55);
+      addProp('dining_table', 8.3, 2.2, { width: 1.55, hotspot: { r: .92, tag: '日报', tagKind: 'data', title: '家庭长餐桌', action: 'digest', desc: '每天 04:30 编好的定制日报会摊在桌上，点一下读全文。' } });
+      addProp('painted_wooden_chair_01', 7.15, 2.2, { width: .5, rot: facing(7.15, 2.2, 8.3, 2.2) });
+      addProp('painted_wooden_chair_01', 9.45, 2.2, { width: .5, rot: facing(9.45, 2.2, 8.3, 2.2) });
+      addProp('painted_wooden_chair_01', 8.3, 1.35, { width: .5, rot: facing(8.3, 1.35, 8.3, 2.2) });
+      addProp('painted_wooden_chair_01', 8.3, 3.15, { width: .5, rot: facing(8.3, 3.15, 8.3, 2.2) });
+      addProp('ClassicNightstand_01', 9.9, 3.35, { width: .62 });
+      // 留声机要摆在柜顶（柜高 0.74），原来 y=.40 会整台陷进柜子里。
+      addProp('portable_cassette_player', 9.9, 3.35, { width: .36, y: .74, collision: false, hotspot: { r: .5, lift: .74, tag: '音乐', tagKind: 'data', title: '老式留声机', action: 'music', desc: '背景音乐：换张唱片、调音量、想安静就摁下静音。不用登录。' } });
+      // 这只座钟原先挂在走廊北墙（名牌叫「廊下座钟」），下方没有任何台面，看着就是悬在半空。
+      // 现在坐在报纸桌上（桌面高 0.351），改由台面承重，转 90° 让表盘朝向屋里。
+      addProp('mantel_clock_01', 1.34, 3.2, { width: .42, rot: Math.PI / 2, y: .351, collision: false, hotspot: { r: .5, lift: .58, title: '报纸桌上的座钟', desc: '整点会轻轻响一声，提醒猫咪该吃饭了。' } });
+
+      // 客厅 L：壁炉、沙发、茶几、摇椅、扶手椅、家庭档案柜。
+      addRug(3.8, 7.15, 2.9, 1.8);
+      addProp('barrel_stove', FIRE.x, FIRE.z, { width: .7, hotspot: { r: .68, title: '暖烘烘的壁炉', desc: '全屋最暖的角落，谁冷了就自己溜过来趴着。' } });
+      flame = new THREE.Mesh(new THREE.ConeGeometry(.16, .42, 10), new THREE.MeshBasicMaterial({ color: 0xff9b3d, transparent: true, opacity: .9 }));
+      flame.position.set(FIRE.x, .34, FIRE.z); scene.add(flame);
+      // 沙发正对茶几，整体退离走廊矮墙；两把椅子对称围合，不再压在墙上。
+      addProp('Sofa_01', 3.4, 6.8, { width: 1.4, rot: 0 });
+      // 茶几原先距南外墙只有 4cm，等距视角下南沿被墙切掉一条；往沙发方向收回来。
+      addProp('CoffeeTable_01', 3.4, 7.45, { width: 1.0, hotspot: { r: .66, title: '客厅茶几', desc: '摊开的报纸上还压着一只猫爪印。' } });
+      addProp('Rockingchair_01', 2.4, 7.2, { width: .75, rot: .9 });
+      addProp('ArmChair_01', 5.0, 7.35, { width: .8, rot: -.9 });
+      // 老电视搬进餐厅：贴北墙（z=0 外墙，朝南正对默认相机）那段空墙，屏幕朝南对着
+      // 长餐桌——北墙是远景墙，等距视角下家具不被遮挡；西墙（客厅那段）贴近南外墙
+      // 切割带，默认视角看不清。北椅子在 x 8.3，电视放 x 7.3 错开，互不遮挡。
+      addProp('television_vintage', 7.3, .42, { width: .92, rot: facing(7.3, .42, 8.3, 2.2), wall: ['north', 0], hotspot: { r: .7, tag: '行情', tagKind: 'data', title: '餐厅电视', action: 'invest', desc: '投资猫的日更屏幕：市场环境与位置温度，点一下开机看看今天播了什么。' } });
+      // 档案柜贴着客厅北墙（走廊下方那道墙）放，背朝墙、抽屉正面朝沙发区。
+      // 它是「数据」入口：名字取自立柜主人在家里的角色，名字下方用小标签点明用途。
+      addProp('GothicCabinet_01', 6.55, 6.4, { width: .8, rot: 0, wall: ['north', 6], hotspot: { r: .72, tag: '收支', tagKind: 'config', title: '老账房', action: 'ledger', desc: '收支账：这个月烧了多少 token、服务器月租多少，都记在这本账里。' } });
+      // 钥匙柜是「配置」入口：每间屋子的钥匙、每天的作息，都由管家在这里调派。
+      // 必须避开 x 4~4.88 的客厅门洞，否则柜子会把门挤成半扇。
+      addProp('painted_wooden_cabinet', 5.42, 6.4, { width: .72, rot: 0, wall: ['north', 6], hotspot: { r: .7, tag: '后台', tagKind: 'config', title: '管家钥匙柜', action: 'admin', desc: '管理后台入口：AI 通道、订阅、用户和训练屋的钥匙都挂在这里。' } });
+      addProp('planter_pot_clay', 3.6, 8.4, { width: .38 });
+
+      // 玄关信箱：原来正对入户门（x 10~11, z=9）摆，等于把门洞堵了。入户门在南外墙上，
+      // 而这面墙是「近墙」，贴着它放的家具会被墙挡掉大半；所以改贴书房北墙（远景墙）、
+      // 走廊门洞左侧，进门抬头就能看见，也不占进门通道。走廊本身是主通道，不放落地柜。
+      addProp('ClassicNightstand_01', 9.45, 6.42, { width: .52, rot: 0, wall: ['north', 6], hotspot: { r: .6, tag: '订阅', tagKind: 'config', title: '玄关信箱', action: 'mailbox', desc: '用户订阅：收件邮箱、要收哪几类、几点送到，都在这只信箱里改。' } });
+      addProp('planter_pot_clay', 15.2, 4.42, { width: .4 });
+
+      // 卧室 B：床头板贴北墙，床头柜紧挨床边，床尾留出下床与猫通过的走道。
+      addRug(13.7, 2.75, 1.85, 1.15);
+      addProp('GothicBed_01', 13.7, 1.2, { width: 1.35, rot: 0, wall: ['north', 0], hotspot: { r: .8, title: '软软的大床', desc: '值完夜班的猫会来这里补觉，被子上还有一小块阳光。' } });
+      addProp('ClassicNightstand_01', 12.73, 1.25, { width: .58, rot: 0, hotspot: { r: .55, lift: .3, tag: '名册', tagKind: 'data', title: '猫咪小窝', action: 'cats', desc: '猫咪名册：每只猫此刻在哪间屋、上次什么时候跑过。' } });
+      addProp('Ottoman_01', 15.5, 2.35, { width: .66 });
+      // 床尾不再放木沙发：它在红毯正中显得像翻倒的箱子，留出空地更像卧室。
+
+      // 书房 S：书桌留在房间中间，书柜、档案抽屉和床边小柜沿北墙一字排开。
+      addRug(10.0, 7.2, 1.8, 1.2);
+      addProp('painted_wooden_table', 9.7, 7.15, { width: .95, hotspot: { r: .7, tag: '订报', tagKind: 'config', title: '读报写字桌', action: 'newsdesk', desc: '订报：订阅哪些新闻源、日报几点送到，都在这张桌子上定。' } });
+      addProp('mid_century_lounge_chair', 10.95, 7.25, { width: .7, rot: facing(10.95, 7.25, 9.7, 7.15) });
+      addProp('GothicCabinet_01', 12.1, 6.4, { width: .8, rot: 0, wall: ['north', 6], hotspot: { r: .7, title: '旧账本抽屉', desc: '历年的旧账本和剪报塞得抽屉快合不上，纯属收藏。' } });
+      addProp('Shelf_01', 8.6, 6.4, { width: .76, rot: 0, wall: ['north', 6], hotspot: { r: .66, tag: '技能', tagKind: 'config', title: '技能书架', action: 'skills', desc: '猫咪技能：每只猫挂了几本技能手记，一本一本摊开给你看。' } });
+      addProp('portable_cassette_player', 9.7, 7.15, { width: .3, y: .38, collision: false, hotspot: { r: .5, lift: .42, px: .35, title: '老式收音机', desc: '只在周日傍晚响一会儿，放的都是旧唱片。' } });
+      // 卧室东北角的小柜原来贴着 x=16 那道竖墙 3cm，侧面被墙切掉一条；往西让开。
+      addProp('painted_wooden_nightstand', 15.6, 1.0, { width: .52, rot: 0, wall: ['north', 0] });
+
+      // 阳光房 G：花架退到东北角贴墙，摇椅与茶桌留在窗光里。
+      addProp('Rockingchair_01', 14.2, 6.85, { width: .76, rot: facing(14.2, 6.85, 15.4, 7.35), hotspot: { r: .62, title: '午后摇椅', desc: '下午三点光线最好，猫咪会轮流来这里晒太阳。' } });
+      addProp('CoffeeTable_01', 15.3, 7.28, { width: .85, hotspot: { r: .62, tag: '概览', tagKind: 'data', title: '花房茶桌', action: 'overview', desc: '系统概览：今天跑了几次、有没有翻车，一杯茶的时间看完。' } });
+      addProp('painted_wooden_shelves', 16.35, 6.4, { width: .68, rot: 0, wall: ['north', 6], hotspot: { r: .58, lift: .3, title: '窗边花架', desc: '陶盆、种子袋和几本翻旧了的园艺书。' } });
+      addProp('Ottoman_01', 15.64, 6.6, { width: .66 });
+      addProp('planter_pot_clay', 16.55, 6.95, { width: .38 });
+    }
+
+    // 摆放后自动纠偏：推离墙体/门柱/其它家具，并保证整件家具留在自己的房间里。
+    function centerInsideHouse(x, z, pad = .16) {
+      return cells.some(c => x >= c.x + pad && x <= c.x + 1 - pad && z >= c.z + pad && z <= c.z + 1 - pad);
+    }
+    function inRoomAt(x, z, room) {
+      return cells.some(c => c.room === room && x >= c.x + .03 && x <= c.x + .97 && z >= c.z + .03 && z <= c.z + .97);
+    }
+    function propFullyInRoom(p) {
+      const r = p.rect;
+      return inRoomAt(r.minX, r.minZ, p.room) && inRoomAt(r.maxX, r.minZ, p.room) &&
+             inRoomAt(r.minX, r.maxZ, p.room) && inRoomAt(r.maxX, r.maxZ, p.room);
+    }
+    function moveProp(p, dx, dz) {
+      if (Math.abs(dx) + Math.abs(dz) < .0001) return false;
+      const nx = p.x + dx, nz = p.z + dz;
+      if (!centerInsideHouse(nx, nz)) return false;
+      p.x = nx; p.z = nz;
+      p.holder.position.x += dx; p.holder.position.z += dz;
+      p.rect.minX += dx; p.rect.maxX += dx; p.rect.minZ += dz; p.rect.maxZ += dz;
+      if (p.hotspot) {
+        const h = p.hotspot;
+        h.x = nx; h.z = nz;
+        h.sphere.position.x += dx; h.sphere.position.z += dz;
+        h.ring.position.x += dx; h.ring.position.z += dz;
+      }
+      return true;
+    }
+    function resolveFurniturePlacement() {
+      for (let pass = 0; pass < 16; pass++) {
+        let changed = false;
+        for (const p of propBoxes) for (const w of wallBoxes) {
+          const o = overlapRect(p.rect, w);
+          if (!o || o.area <= .012) continue;
+          const wcX = (w.minX + w.maxX) / 2, wcZ = (w.minZ + w.maxZ) / 2;
+          const sx = p.x < wcX ? -1 : 1, sz = p.z < wcZ ? -1 : 1;
+          const candidates = o.ox < o.oz
+            ? [[sx * (o.ox + .03), 0], [-sx * (o.ox + .03), 0], [0, sz * (o.oz + .03)], [0, -sz * (o.oz + .03)]]
+            : [[0, sz * (o.oz + .03)], [0, -sz * (o.oz + .03)], [sx * (o.ox + .03), 0], [-sx * (o.ox + .03), 0]];
+          for (const [dx, dz] of candidates) if (moveProp(p, dx, dz)) { changed = true; break; }
+        }
+        for (let i = 0; i < propBoxes.length; i++) for (let j = i + 1; j < propBoxes.length; j++) {
+          const a = propBoxes[i], b = propBoxes[j], o = overlapRect(a.rect, b.rect);
+          if (!o || o.area <= .01) continue;
+          const sx = b.x >= a.x ? 1 : -1, sz = b.z >= a.z ? 1 : -1;
+          let ok = false;
+          if (o.ox < o.oz) ok = moveProp(b, sx * (o.ox + .025), 0) || moveProp(a, -sx * (o.ox + .025), 0) || moveProp(b, -sx * (o.ox + .025), 0) || moveProp(a, sx * (o.ox + .025), 0);
+          else ok = moveProp(b, 0, sz * (o.oz + .025)) || moveProp(a, 0, -sz * (o.oz + .025)) || moveProp(b, 0, -sz * (o.oz + .025)) || moveProp(a, 0, sz * (o.oz + .025));
+          if (ok) changed = true;
+        }
+        // 整件家具必须完整落在自己房间内，避免压在隔墙/外墙上。
+        for (const p of propBoxes) {
+          if (!p.room || propFullyInRoom(p)) continue;
+          const anchor = roomAnchor[p.room] || { x: p.x, z: p.z };
+          const dx = anchor.x - p.x, dz = anchor.z - p.z, len = Math.hypot(dx, dz) || 1;
+          if (moveProp(p, dx / len * .12, dz / len * .12)) changed = true;
+        }
+        if (!changed) break;
+      }
+      const stove = propBoxes.find(p => p.id === 'barrel_stove');
+      if (stove && flame) flame.position.set(stove.x, .34, stove.z);
+      // 名牌标题与副标在创建时已写好，这里不再覆写 textContent，否则会把副标签清掉。
+    }
+
+    // === 猫咪：真实骨骼动画 + 慢速 A* 漫游 + 悬浮暂停 + 避让 ===
+    const cats = [], catHits = [];
+    function createCat(cfg) {
+      const obj = cloneSkeleton(models.cat.scene);
+      obj.scale.setScalar(CONFIG.catScale);
+      const tint = new THREE.Color(cfg.tint);
+      obj.traverse(o => {
+        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; o.material = o.material.clone(); o.material.color.copy(tint); o.material.roughness = .82; }
+      });
+      obj.position.set(cfg.x, 0, cfg.z); scene.add(obj);
+      const mixer = new THREE.AnimationMixer(obj); mixer.timeScale = CONFIG.mixerTimeScale;
+      const actions = {}; models.cat.animations.forEach(clip => actions[clip.name] = mixer.clipAction(clip));
+      const hit = new THREE.Mesh(new THREE.SphereGeometry(.5, 12, 8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+      hit.position.set(cfg.x, .55, cfg.z); scene.add(hit);
+      const nameplate = document.createElement('div'); nameplate.className = 'cat-nameplate'; nameplate.textContent = cfg.name; $('#ui').appendChild(nameplate);
+      // portrait：对话立绘文件名（不给就用 id）；hold：外部让猫停在某个动作上（干活/睡觉/生病）。
+      const cat = { id: cfg.id, name: cfg.name, role: cfg.role, agent: cfg.agent, tint: cfg.tint, rank: cats.length, x: cfg.x, z: cfg.z, angle: 0, obj, mixer, actions, hit, nameplate, currentAction: null, hoverPaused: false, path: [], pathIndex: 0, blockedTime: 0, stallTime: 0, yielding: false, yieldCount: 0, talking: false, resting: false, portrait: cfg.portrait || null, hold: null };
+      hit.userData.cat = cat; catHits.push(hit); cats.push(cat);
+      setCatAction(cat, 'idle');
+      return cat;
+    }
+    // 场景允许外部脚本增删猫（例如站点用真实数据替换演示猫），删的时候要把网格、碰撞球、名牌一起清掉。
+    function removeCat(cat) {
+      if (activeCat === cat) closeCatDialog();
+      if (hoveredCat === cat) hoveredCat = null;
+      scene.remove(cat.obj);
+      cat.mixer.stopAllAction();
+      scene.remove(cat.hit);
+      const hi = catHits.indexOf(cat.hit); if (hi >= 0) catHits.splice(hi, 1);
+      cat.nameplate.remove();
+      const ci = cats.indexOf(cat); if (ci >= 0) cats.splice(ci, 1);
+    }
+    // 在指定房间里找一个不压别的猫的空位，尽量靠近房间锚点；找不到就退回随机空位。
+    function freePointInRoom(code) {
+      const anchor = roomAnchor[code];
+      let best = null, bestD = Infinity;
+      for (let i = 0; i < 160; i++) {
+        const p = randomFreePoint(logicCtx);
+        if (roomOf(p.x, p.z) !== code) continue;
+        if (cats.some(c => Math.hypot(c.x - p.x, c.z - p.z) < MIN_CAT_DISTANCE + .06)) continue;
+        const d = anchor ? Math.hypot(p.x - anchor.x, p.z - anchor.z) : 0;
+        if (d < bestD) { best = p; bestD = d; }
+      }
+      return best || randomFreePoint(logicCtx);
+    }
+    function setCatAction(cat, name) {
+      if (cat.currentAction === name || !cat.actions[name]) return;
+      const next = cat.actions[name]; next.reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(.25).play();
+      if (cat.currentAction && cat.actions[cat.currentAction]) cat.actions[cat.currentAction].fadeOut(.25);
+      cat.currentAction = name;
+    }
+    function findSpawn(rng) {
+      for (let i = 0; i < 240; i++) {
+        const p = randomFreePoint(logicCtx, rng);
+        if (cats.every(c => Math.hypot(c.x - p.x, c.z - p.z) >= MIN_CAT_DISTANCE + .06)) return p;
+      }
+      return randomFreePoint(logicCtx, rng);
+    }
+    function buildCats() {
+      let seed = 20261115; const rng = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+      const defs = [
+        {
+          id: 'orange', name: '橘子', role: '爱趴壁炉', tint: 0xdca16d,
+          agent: {
+            duty: '日报采集',
+            greeting: '哟，是你啊。壁炉边这块地儿归我，坐吧。',
+            intro: '我管外面的事：天没亮就出门，把报纸和新闻一条条叼回来。壁炉边就是我的工位。',
+            output: '今早 7:12 叼回 12 条新闻，3 条放上了头条栏，剩下的压在茶几下——当垫子正好。',
+            health: { state: 'ok', label: '状态良好', line: '心跳很稳，就是爪子有点凉。昨天有一次抓取超时，我自己重试成功了，没惊动你。' }
+          }
+        },
+        {
+          id: 'british', name: '英短', role: '书房常客', tint: 0x9aa6a3,
+          agent: {
+            duty: '剪报归档',
+            greeting: '……（它从书页后面探出头）有事？我这页还没夹好。',
+            intro: '书房那只灰扑扑的柜子归我管。剪报、旧账本、去年的日报，都得按月份排整齐。',
+            output: '昨天归档 46 份剪报，编号排到 1128。有三张边角被我不小心咬毛了，不影响看。',
+            health: { state: 'ok', label: '状态良好', line: '一切正常。就是抽屉快满了，再塞两个月，得给我换个柜子。' }
+          }
+        },
+        {
+          id: 'mimi', name: '米米', role: '餐厅巡游', tint: 0xe4c697,
+          agent: {
+            duty: '订阅投递',
+            greeting: '正好，我刚从餐厅绕回来，脚底还沾着面包屑。',
+            intro: '每天把订好的晨报塞进各家信箱，顺手在餐厅绕一圈，看看谁的碗空了。',
+            output: '今早送出 8 份晨报，2 户没人在家，我按老规矩放在门垫下面了。',
+            health: { state: 'ok', label: '状态良好', line: '路线通畅。巷口那只狗今天没来，省了我绕一大圈。' }
+          }
+        },
+        {
+          id: 'tangyuan', name: '汤圆', role: '卧室打盹', tint: 0xb9a08a,
+          agent: {
+            duty: '夜间巡检',
+            greeting: '（打了个哈欠）我醒着呢，你说。',
+            intro: '白天我在卧室睡觉，夜里起来巡三圈，确认灯都关了、壁炉还留着一盏小火。',
+            output: '昨夜巡了三圈，6 间屋子的灯都关了，壁炉留了一盏小的。',
+            health: { state: 'warn', label: '有一处小状况', line: '大体没事，但凌晨 3 点那次漏了阳光房——我打了个盹，后来已经补上了。' }
+          }
+        }
+      ];
+      defs.forEach(d => { const p = findSpawn(rng); createCat({ ...d, ...p }); });
+      cats.forEach(cat => replan(cat, rng));
+    }
+    function replan(cat, rng = Math.random) {
+      const others = cats.filter(c => c !== cat);
+      for (let i = 0; i < 12; i++) {
+        const goal = randomFreePoint(logicCtx, rng);
+        if (Math.hypot(goal.x - cat.x, goal.z - cat.z) > 1.2 && setCatPath(cat, goal, logicCtx, others)) return true;
+      }
+      return false;
+    }
+    const hoverRing = new THREE.Mesh(new THREE.RingGeometry(.34, .44, 32), new THREE.MeshBasicMaterial({ color: 0xffd47a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, depthTest: false }));
+    hoverRing.rotation.x = -Math.PI / 2; hoverRing.position.y = .06; hoverRing.renderOrder = 10; scene.add(hoverRing);
+
+    // === 交互：猫咪命中优先于设施；悬浮猫咪立即停下 ===
+    const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+    let pointerDown = null;
+    function updatePointer(e) { const r = canvas.getBoundingClientRect(); pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1; pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1; raycaster.setFromCamera(pointer, camera); }
+    function pick(e) {
+      updatePointer(e);
+      const catHit = raycaster.intersectObjects(catHits, false)[0];
+      if (catHit) return { cat: catHit.object.userData.cat };
+      const objHit = raycaster.intersectObjects(hitTargets, false)[0];
+      if (objHit) return { hotspot: objHit.object.userData.hotspot };
+      return null;
+    }
+    function clearHover() {
+      if (hoveredCat) hoveredCat.hoverPaused = false;
+      hoveredCat = null; hoveredHotspot = null;
+      hoverRing.material.opacity = 0; catTag.style.display = 'none'; tooltip.style.opacity = 0;
+      hotspotRings.forEach(r => r.material.opacity = 0);
+    }
+    canvas.addEventListener('pointerdown', e => { pointerDown = { x: e.clientX, y: e.clientY }; unlockAudio(); });
+    canvas.addEventListener('pointerup', e => {
+      if (!pointerDown || Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) > 6) return;
+      const data = pick(e); pointerDown = null;
+      if (!data) {
+        // 点空地就当是「说完了」，收起对话，符合 RPG 的直觉。
+        if (activeCat) closeCatDialog();
+        return;
+      }
+      beep(data.cat ? 610 : 440);
+      if (data.cat) showCatInfo(data.cat);
+      else if (data.hotspot.action === 'config') openConfig();
+      else if (data.hotspot.action === 'invest') openTvPanel();
+      else if (data.hotspot.action) openBoard(data.hotspot);
+      else showHotspotInfo(data.hotspot);
+    });
+    canvas.addEventListener('pointermove', e => {
+      const data = pick(e);
+      if (hoveredCat) hoveredCat.hoverPaused = false;
+      hoveredCat = null; hoveredHotspot = null;
+      hoverRing.material.opacity = 0; catTag.style.display = 'none';
+      hotspotRings.forEach(r => r.material.opacity = 0);
+      if (data && data.cat) {
+        hoveredCat = data.cat; hoveredCat.hoverPaused = true; setCatAction(hoveredCat, 'idle');
+        hoverRing.material.opacity = .78;
+        tooltip.innerHTML = '<b>' + hoveredCat.name + ' · ' + hoveredCat.role + '</b>已停下等你点选，点击看看它今天在做什么。';
+        tooltip.style.left = e.clientX + 'px'; tooltip.style.top = e.clientY + 'px'; tooltip.style.opacity = 1;
+        catTag.textContent = hoveredCat.name + ' · 停驻中'; catTag.style.display = 'block';
+        canvas.style.cursor = 'pointer';
+      } else if (data && data.hotspot) {
+        hoveredHotspot = data.hotspot; hoveredHotspot.ring.material.opacity = .7;
+        tooltip.innerHTML = '<b>' + hoveredHotspot.title + '</b>' + hoveredHotspot.desc;
+        tooltip.style.left = e.clientX + 'px'; tooltip.style.top = e.clientY + 'px'; tooltip.style.opacity = 1;
+        canvas.style.cursor = 'pointer';
+      } else { tooltip.style.opacity = 0; canvas.style.cursor = 'grab'; }
+    });
+    canvas.addEventListener('pointerleave', clearHover);
+    function showHotspotInfo(h) {
+      selectedCat = null;
+      // 家具卡和猫咪对话共用右下角，打开一个就要收起另一个。
+      if (activeCat) closeCatDialog();
+      $('#info-title').textContent = h.title; $('#info-text').textContent = h.desc;
+      $('#cat-action').textContent = '知道了'; $('#cat-action').dataset.cat = '';
+      $('#info-card').classList.add('show');
+    }
+    // === 视觉小说式立绘：右侧半身像，对话框只放文字和选项 ===
+    // 绘本插画成品已抠成透明底，按猫的 id 取各自的立绘；呼吸起伏交给 CSS。
+    // 立绘统一用 WebP（760px 的 PNG 一张 1.5MB，点开对话要等一圈；WebP 同尺寸只占几十 KB）。
+    function catBust(cat) {
+      return `<img class="cp-img" src="./assets/portraits/${cat.portrait || cat.id}.webp" alt="${cat.name}" draggable="false" decoding="async">`;
+    }
+
+    const CD_OPTIONS = [
+      { key: 'output', label: '想不想知道我最近在干啥？', hint: '最新产出' },
+      { key: 'health', label: '看看我健康吗？', hint: '故障巡检' },
+      { key: 'intro', label: '让我自我介绍一下？', hint: '我负责什么' },
+      { key: 'stove', label: '去壁炉边坐坐吧', hint: '换个地方聊' },
+      { key: 'config', label: '想让我干点别的吗？', hint: '打开作息表', setup: true }
+    ];
+    let activeCat = null, typing = null;
+    const TYPE_INTERVAL = .026;
+    // 打字机按渲染帧推进，不用 setInterval：后台标签页会把定时器节流到 1 秒一次，
+    // 而对话本身就该跟着画面节奏走，这样前台后台都不会出现"半天只蹦一个字"。
+    /**
+     * optsMode 给了就把选项一起渲染出来，但先标成 pending 藏起：卡片高度由
+     * 「这段文字的最终行数 + 选项」一次定死。不这么做有两处会跳——
+     * 逐字出现时中途换行会把纸撑高一截；打完才插选项，又会把正文整块往上顶，
+     * 读者视线正停在末尾，最容易被这两下带跑。
+     */
+    function typeLine(text, after, optsMode) {
+      const el = $('#cd-line');
+      const box = $('#cd-options');
+      if (optsMode) {
+        renderOptions(optsMode);
+        box.dataset.pending = '1';
+      } else {
+        box.innerHTML = '';
+        delete box.dataset.pending;
+      }
+      // 先把这段文字的最终高度量出来锁住：用 auto 整段量一次比逐字累加准，
+      // 也不会漏掉标点挤压、英文断词这些让行数在中途才多出来一行的情况。
+      el.style.height = 'auto';
+      el.textContent = text || '';
+      const need = el.getBoundingClientRect().height;
+      el.textContent = '';
+      // 一次对话内只增不减：openCatDialog 已按这只猫最长那段锁了 data-lock，
+      // 短回答（比如「还想问点什么？」）不能把纸收窄回去。
+      const h = Math.max(need, Number(el.dataset.lock || 0));
+      el.style.height = h + 'px';
+      typing = { text: text || '', i: 0, acc: 0, after: after || null, el, box };
+      const caret = document.createElement('span'); caret.className = 'cd-caret';
+      el.appendChild(caret);
+    }
+    /**
+     * 一次对话（打开→关闭）尺寸定死：读者不会读到一半被整块内容位移带走。
+     * 选项区按主菜单五项留够（最长的一档），正文按这只猫最长的那段留够；
+     * 之后答的是两行还是三行、选项从五项缩到两项，纸都不动。
+     * 代价是短回答下面会留白——2026-12-03 明确选了「固定」而不是「紧凑」。
+     */
+    function lockDialogHeight(cat) {
+      const line = $('#cd-line');
+      const box = $('#cd-options');
+      // 选项区：先按主菜单量一次当下限，顺手标 pending 免得闪一下
+      box.style.minHeight = '';
+      renderOptions('root');
+      box.dataset.pending = '1';
+      box.style.minHeight = box.getBoundingClientRect().height + 'px';
+      // 正文：把这只能说的话全量一遍，最长的那句就是高度上限
+      const texts = [
+        cat.agent.greeting,
+        cat.agent.output,
+        '（它歪了歪头）' + cat.agent.health.line,
+        cat.agent.intro,
+        '还想问点什么？',
+      ];
+      let maxH = 0;
+      line.style.height = 'auto';
+      for (const t of texts) {
+        line.textContent = t || '';
+        maxH = Math.max(maxH, line.getBoundingClientRect().height);
+      }
+      line.textContent = '';
+      line.dataset.lock = String(maxH);
+      line.style.height = maxH + 'px';
+    }
+    function typewriterTick(dt) {
+      const t = typing; if (!t) return;
+      t.acc += dt;
+      let changed = false;
+      while (t.acc >= TYPE_INTERVAL && t.i < t.text.length) { t.acc -= TYPE_INTERVAL; t.i++; changed = true; }
+      if (!changed) return;
+      const caret = t.el.querySelector('.cd-caret');
+      t.el.textContent = t.text.slice(0, t.i);
+      if (t.i < t.text.length) { if (caret) t.el.appendChild(caret); }
+      else {
+        const cb = t.after; typing = null;
+        if (t.box) delete t.box.dataset.pending;
+        if (cb) cb();
+      }
+    }
+    function finishType() {
+      if (!typing) return;
+      const t = typing; typing = null;
+      t.el.textContent = t.text;
+      if (t.box) delete t.box.dataset.pending;
+      if (t.after) t.after();
+    }
+    $('#cd-line').onclick = () => finishType();
+    function renderOptions(mode) {
+      const box = $('#cd-options'); box.innerHTML = '';
+      const list = mode === 'root' ? CD_OPTIONS : [
+        { key: 'root', label: '再问点别的', hint: '' },
+        { key: 'bye', label: '先这样吧，我去忙了', hint: '' }
+      ];
+      list.forEach(opt => {
+        const b = document.createElement('button');
+        b.className = 'cd-opt' + (opt.setup ? ' setup' : '');
+        b.innerHTML = opt.label + (opt.hint ? '<span class="cd-hint">' + opt.hint + '</span>' : '');
+        b.onclick = () => chooseOption(opt);
+        box.appendChild(b);
+      });
+    }
+    function setDialogState(cat) {
+      $('#cd-name').textContent = cat.name;
+      $('#cd-role').textContent = cat.agent.duty;
+      const h = cat.agent.health;
+      $('#cd-dot').className = 'cd-dot' + (h.state === 'warn' ? ' warn' : h.state === 'bad' ? ' bad' : '');
+      $('#cd-state-text').textContent = h.label;
+      const portrait = $('#cat-portrait');
+      if (portrait.dataset.cat !== cat.id) { portrait.innerHTML = catBust(cat); portrait.dataset.cat = cat.id; }
+    }
+    function openCatDialog(cat) {
+      if (activeCat && activeCat !== cat) activeCat.talking = false;
+      activeCat = cat;
+      cat.talking = true; cat.path = []; cat.pathIndex = 0;
+      setCatAction(cat, 'idle');
+      $('#info-card').classList.remove('show');
+      setDialogState(cat);
+      $('#config-panel').classList.remove('show');
+      $('#cat-dialog').classList.add('show');
+      $('#cat-portrait').classList.add('show');
+      document.body.classList.add('talking');
+      // 纸这时候才进布局，量一次把立绘钉在它的上沿；字体或房间按钮挪动菜单栏也在这里一起校准
+      syncDockLeft();
+      // 纸进布局之后才能量：先按这只猫最长那段把整段对话的高度定死，再开始打字
+      lockDialogHeight(cat);
+      typeLine(cat.agent.greeting, null, 'root');
+    }
+    function closeCatDialog() {
+      typing = null;
+      if (activeCat) {
+        activeCat.talking = false;
+        if (!activeCat.resting && (!activeCat.path || activeCat.pathIndex >= activeCat.path.length)) replan(activeCat);
+        activeCat = null;
+      }
+      $('#cat-dialog').classList.remove('show');
+      $('#cat-portrait').classList.remove('show');
+      document.body.classList.remove('talking');
+      syncDockLeft();
+    }
+    $('#cd-close').onclick = () => { closeCatDialog(); beep(380); };
+    function chooseOption(opt) {
+      const cat = activeCat; if (!cat) return;
+      if (opt.key === 'root') { typeLine('还想问点什么？', null, 'root'); return; }
+      if (opt.key === 'bye') { closeCatDialog(); toast(cat.name + '继续在屋里转悠'); return; }
+      if (opt.key === 'config') { closeCatDialog(); openConfig(); return; }
+      if (opt.key === 'stove') { closeCatDialog(); sendCatToFire(cat); return; }
+      const a = cat.agent;
+      const answer = opt.key === 'output' ? a.output
+        : opt.key === 'health' ? '（它歪了歪头）' + a.health.line
+        : a.intro;
+      beep(520);
+      typeLine(answer, null, 'after');
+    }
+    function sendCatToFire(cat) {
+      if (cat.resting) { toast(cat.name + '今天不出门，正窝着打盹呢'); return; }
+      let goal = null;
+      for (let r = 0; r <= 1.8 && !goal; r += .2) {
+        for (let a = 0; a < 8; a++) {
+          const p = { x: FIRE.x + Math.cos(a * Math.PI / 4) * r, z: FIRE.z + Math.sin(a * Math.PI / 4) * r };
+          if (canOccupyStatic(p.x, p.z, logicCtx)) { goal = p; break; }
+        }
+      }
+      if (goal && setCatPath(cat, goal, logicCtx, cats.filter(c => c !== cat))) toast(cat.name + '慢慢朝壁炉走去');
+      else toast('暂时绕不过去，让它再逛一会儿');
+      beep(700);
+    }
+    function showCatInfo(cat) { openCatDialog(cat); }
+    $('#info-close').onclick = () => $('#info-card').classList.remove('show');
+    $('#cat-action').onclick = () => $('#info-card').classList.remove('show');
+    // 点遮罩或按 Esc 都能收起配置页，避免把人困在面板里。
+    $('#config-panel').addEventListener('pointerdown', e => { if (e.target === e.currentTarget) $('#cfg-cancel').click(); });
+    addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#config-panel').classList.contains('show')) $('#cfg-cancel').click(); else if ($('#tv-panel').classList.contains('show')) $('#tv-close').click(); else closeCatDialog(); } });
+    // 锁的是像素高度：窗口尺寸一变（手机转向、拖窗口、系统字体缩放）就得全部放回 auto 重新量，
+    // 否则文字会溢出纸外。下次打开对话会按新宽度重新锁一次。
+    addEventListener('resize', () => {
+      const line = $('#cd-line'), box = $('#cd-options');
+      if (line) { line.style.height = ''; delete line.dataset.lock; }
+      if (box) box.style.minHeight = '';
+    });
+
+    // === 配置页：管家的作息表 ===
+    let cfgSpeedSnap = null, cfgRestSnap = null;
+    function openConfig() {
+      // 配置页可能从钥匙柜直接打开，此时若还有对话在，先把猫放回去。
+      if (activeCat) closeCatDialog();
+      cfgSpeedSnap = logicCtx.speed;
+      cfgRestSnap = cats.map(c => c.resting);
+      const rows = $('#cfg-rows'); rows.innerHTML = '';
+      cats.forEach(cat => {
+        const row = document.createElement('div'); row.className = 'cfg-row';
+        const meta = document.createElement('div');
+        const b = document.createElement('b'); b.textContent = cat.name + ' · ' + cat.agent.duty;
+        const s = document.createElement('small');
+        s.textContent = cat.role + (cat.agent.health.state === 'warn' ? ' · 有一处小状况待补' : '');
+        meta.appendChild(b); meta.appendChild(s); row.appendChild(meta);
+        const t = document.createElement('button');
+        t.className = 'cfg-toggle' + (cat.resting ? '' : ' on');
+        t.title = cat.resting ? '今天不出门' : '今天出门巡游';
+        t.onclick = () => {
+          cat.resting = !cat.resting;
+          t.classList.toggle('on', !cat.resting);
+          t.title = cat.resting ? '今天不出门' : '今天出门巡游';
+          if (cat.resting) { cat.path = []; cat.pathIndex = 0; cat.yielding = false; cat.pendingGoal = null; }
+          beep(cat.resting ? 360 : 620);
+        };
+        row.appendChild(t);
+        rows.appendChild(row);
+      });
+      $('#cfg-speed').value = logicCtx.speed;
+      updateCfgLabels();
+      $('#cat-dialog').classList.remove('show');
+      $('#cat-portrait').classList.remove('show');
+      $('#config-panel').classList.add('show');
+      beep(480);
+    }
+    function updateCfgLabels() {
+      const v = Number($('#cfg-speed').value);
+      $('#cfg-speed-val').textContent = v < .18 ? '慢悠悠' : v < .3 ? '不紧不慢' : v < .38 ? '有点急' : '一路小跑';
+      $('#cfg-clock-val').textContent = String(Number($('#cfg-clock').value)).padStart(2, '0') + ':00';
+    }
+    $('#cfg-speed').oninput = () => {
+      const v = Number($('#cfg-speed').value);
+      logicCtx.speed = v; CONFIG.catSpeed = v; updateCfgLabels();
+    };
+    $('#cfg-clock').oninput = updateCfgLabels;
+    $('#cfg-cancel').onclick = () => {
+      if (cfgSpeedSnap != null) { logicCtx.speed = cfgSpeedSnap; CONFIG.catSpeed = cfgSpeedSnap; }
+      if (cfgRestSnap) cats.forEach((c, i) => { c.resting = cfgRestSnap[i]; });
+      $('#config-panel').classList.remove('show');
+      toast('作息表还是原样');
+    };
+    $('#cfg-save').onclick = () => {
+      cats.forEach(c => { if (!c.resting && !c.hold && (!c.path || c.pathIndex >= c.path.length) && !c.talking) replan(c); });
+      $('#config-panel').classList.remove('show');
+      toast('管家把新作息抄进了簿子');
+      beep(700);
+    };
+    function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toastEl._timer); toastEl._timer = setTimeout(() => toastEl.classList.remove('show'), 2600); }
+
+    // === 客厅电视：投资猫的日更屏幕 ===
+    // 数据走 window.__home.tvSource（宿主 home-ext.js 注册），页面自己不发请求；
+    // tvSource 返回 { body } 渲染正文，{ redirect } 表示宿主正在去登录，null 表示信号不好。
+    const TV_DEMO_BODY =
+      '市场环境：熊市（截至 2026-11-13）\n' +
+      '当前温度 46.9，挡位 正常，高于历史上 60% 的交易日（历史中位温度 40.1），截至 2026-11-19\n' +
+      '温度只描述当前位置，不预测见顶或见底。';
+    function renderTvBody(result) {
+      const screen = $('#tv-screen');
+      screen.innerHTML = '';
+      if (result && result.body) {
+        const lines = String(result.body).split('\n').filter(s => s.trim().length);
+        lines.forEach((line, i) => {
+          const p = document.createElement('p');
+          p.className = 'tv-line' + (i === lines.length - 1 ? ' tv-note' : '');
+          p.textContent = line;
+          screen.appendChild(p);
+        });
+        const meta = document.createElement('div');
+        meta.className = 'tv-meta';
+        meta.textContent = '信号源：投资猫 · 日更频道';
+        screen.appendChild(meta);
+      } else if (result && result.redirect) {
+        screen.innerHTML = '<p class="tv-line err">电视锁定在订阅频道，正在去登录…</p>';
+      } else {
+        screen.innerHTML = '<p class="tv-line err">信号不好：今天的日报还没送到，稍后再开一次电视。</p>';
+      }
+    }
+    async function openTvPanel() {
+      if (activeCat) closeCatDialog();
+      $('#info-card').classList.remove('show');
+      $('#tv-panel').classList.add('show');
+      $('#tv-screen').innerHTML = '<p class="tv-line">正在调台……</p>';
+      beep(520);
+      const source = window.__home && window.__home.tvSource;
+      if (!source) { renderTvBody({ body: TV_DEMO_BODY }); return; }
+      renderTvBody(await source());
+    }
+    $('#tv-close').onclick = () => { $('#tv-panel').classList.remove('show'); beep(380); };
+    $('#tv-panel').addEventListener('pointerdown', e => { if (e.target === e.currentTarget) $('#tv-close').click(); });
+
+    // === 家具面板：页面只做分发 ===
+    // 具体内容由宿主在 home-ext.js 里注册（window.__home.board），页面本身不带任何业务接口；
+    // 独立演示、没注册时退回原来的信息卡，行为不变。
+    function openBoard(hotspot) {
+      const board = window.__home && window.__home.board;
+      if (!board || typeof board.open !== 'function') { showHotspotInfo(hotspot); return; }
+      if (activeCat) closeCatDialog();
+      $('#info-card').classList.remove('show');
+      try {
+        const pending = board.open(hotspot.action, hotspot);
+        if (pending && typeof pending.catch === 'function') {
+          pending.catch(err => { console.warn('面板打不开', err); showHotspotInfo(hotspot); });
+        }
+      } catch (err) {
+        console.warn('面板打不开', err);
+        showHotspotInfo(hotspot);
+      }
+    }
+
+    // === 音乐：程序化生成的五声音阶环境音，无外部音频文件 ===
+    // 留声机面板通过 window.__home.music 换唱片/调音量/静音；
+    // 界面反馈音（beep）走 ui 总线，静音音乐不会把点击声一起掐掉。
+    const MUSIC_TRACKS = [
+      { id: 'hearth', name: '壁炉边的慢板', mood: '五声音阶 · 每 2.4 秒一粒音', scale: [261.6, 293.7, 329.6, 392.0, 440.0, 523.2], interval: 2400, wave: 'sine', vol: .018 },
+      { id: 'rain', name: '雨打窗台', mood: '雨点更密 · 音区偏高', scale: [392.0, 440.0, 523.2, 587.3, 698.5, 784.0], interval: 1500, wave: 'sine', vol: .013 },
+      { id: 'desk', name: '深夜写字台', mood: '低音长音 · 只在中低音区游走', scale: [196.0, 220.0, 261.6, 293.7, 329.6, 392.0], interval: 3200, wave: 'triangle', vol: .02 }
+    ];
+    let musicTrack = 0, musicVolume = 1, musicMuted = false, musicStep = 0;
+    const $musicBtn = $('#music-btn');
+    const currentTrack = () => MUSIC_TRACKS[musicTrack];
+    function unlockAudio() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); }
+    function note(freq, dur = 1.6, vol = .022, opts = {}) {
+      if (!audioOn || !audioCtx) return;
+      // 音乐总线受音量与静音控制；ui 总线（beep）只受总开关控制。
+      const level = opts.bus === 'ui' ? vol : vol * musicVolume * (musicMuted ? 0 : 1);
+      if (level <= .0002) return;
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = opts.wave || 'sine'; osc.frequency.value = freq;
+      gain.gain.setValueAtTime(.0001, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(level, audioCtx.currentTime + .25);
+      gain.gain.exponentialRampToValueAtTime(.0001, audioCtx.currentTime + dur);
+      osc.connect(gain).connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + dur + .05);
+    }
+    function beep(freq = 520) { note(freq, .16, .045, { bus: 'ui' }); }
+    function startAmbience() {
+      unlockAudio(); stopAmbience();
+      const track = currentTrack();
+      const tick = () => { note(track.scale[musicStep % track.scale.length], 2.2, track.vol, { bus: 'music', wave: track.wave }); musicStep++; };
+      tick(); ambienceTimer = setInterval(tick, track.interval);
+    }
+    function stopAmbience() { if (ambienceTimer) { clearInterval(ambienceTimer); ambienceTimer = null; } }
+    function syncMusicBtn() {
+      $musicBtn.textContent = !audioOn ? '♫ 音乐 关' : musicMuted ? '♫ 已静音' : '♫ 音乐 开';
+      $musicBtn.classList.toggle('off', !audioOn || musicMuted);
+    }
+    function setAudio(on) {
+      audioOn = !!on; syncMusicBtn();
+      if (audioOn) { unlockAudio(); startAmbience(); } else stopAmbience();
+    }
+    function selectTrack(index) {
+      musicTrack = (Math.round(index) + MUSIC_TRACKS.length) % MUSIC_TRACKS.length;
+      musicStep = 0;
+      if (audioOn) startAmbience();
+      return currentTrack();
+    }
+    function musicState() {
+      const track = currentTrack();
+      return {
+        on: audioOn, muted: musicMuted, volume: musicVolume,
+        index: musicTrack, count: MUSIC_TRACKS.length,
+        id: track.id, name: track.name, mood: track.mood,
+        tracks: MUSIC_TRACKS.map((item, i) => ({ id: item.id, name: item.name, mood: item.mood, index: i }))
+      };
+    }
+    $musicBtn.onclick = () => { setAudio(!audioOn); if (audioOn) beep(660); };
+    canvas.addEventListener('pointerdown', () => { if (audioOn && !ambienceTimer) startAmbience(); }, { once: true });
+
+    // === 退出 ===
+    $('#exit-btn').onclick = () => $('#exit-overlay').classList.add('show');
+    $('#exit-cancel').onclick = () => $('#exit-overlay').classList.remove('show');
+    $('#exit-confirm').onclick = () => {
+      stopAmbience(); window.close();
+      setTimeout(() => { $('#exit-note').textContent = '浏览器不允许脚本关闭页面，请直接关闭这个标签页。'; }, 250);
+    };
+
+    // === 房间索引（底部菜单栏） ===
+    const ROOM_VIEWS = [
+      { key: 'overview', label: '全家', target: [9, 0, 4.5], zoom: 1.0 },
+      { key: 'kitchen', label: '厨房', target: [3.3, 0, 2.2], zoom: 1.75 },
+      { key: 'dining', label: '餐厅', target: [8.3, 0, 2.2], zoom: 1.75 },
+      { key: 'bedroom', label: '卧室', target: [13.8, 0, 2.3], zoom: 1.75 },
+      { key: 'hall', label: '门厅', target: [8.5, 0, 4.8], zoom: 1.6 },
+      { key: 'living', label: '客厅', target: [4, 0, 7], zoom: 1.65 },
+      { key: 'study', label: '书房', target: [10, 0, 7], zoom: 1.75 },
+      { key: 'sunroom', label: '阳光房', target: [15, 0, 7], zoom: 1.75 }
+    ];
+    ROOM_VIEWS.forEach((v, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'room-btn' + (i === 0 ? ' active' : '');
+      btn.textContent = v.label; btn.dataset.view = v.key;
+      $('#room-index').appendChild(btn);
+    });
+    const views = {};
+    ROOM_VIEWS.forEach(v => {
+      views[v.key] = { cam: new THREE.Vector3(v.target[0] + 7.5, 10.5, v.target[2] + 8), target: new THREE.Vector3(...v.target), zoom: v.zoom };
+    });
+    views.overview = { cam: new THREE.Vector3(21, 18, 20.5), target: new THREE.Vector3(9, 0, 4.5), zoom: 1.0 };
+    document.querySelectorAll('[data-view]').forEach(btn => btn.onclick = () => {
+      document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('active')); btn.classList.add('active');
+      viewPreset = views[btn.dataset.view]; $('#info-card').classList.remove('show'); beep(400);
+    });
+
+    function update(dt) {
+      elapsed += dt;
+      if (viewPreset) {
+        camera.position.lerp(viewPreset.cam, .09); controls.target.lerp(viewPreset.target, .09);
+        camera.zoom += (viewPreset.zoom - camera.zoom) * .09; camera.updateProjectionMatrix();
+        if (camera.position.distanceTo(viewPreset.cam) < .03) viewPreset = null;
+      }
+      cats.forEach(cat => {
+        cat.mixer.update(dt);
+        // 正在对话、或被管家关掉巡游的猫留在原地：前者是「停下来跟你说话」，
+        // 后者是「今天不出门」，两种状态都不该继续漫游。
+        if (cat.talking || cat.resting) { setCatAction(cat, 'idle'); return; }
+        // 外部把猫定在某个动作上（干活/睡觉/生病）：路上照走，到位后定住，不再重新选目的地。
+        if (cat.hold && (!cat.path || cat.pathIndex >= cat.path.length)) { setCatAction(cat, cat.hold); return; }
+        // 走不动、或者到位后无路可走时重新选个目的地；让行中的猫不乱改路线。
+        if (!cat.yielding && cat.stallTime > 2.2) replan(cat);
+        else if (!cat.path || cat.pathIndex >= cat.path.length || cat.blockedTime > .8) replan(cat);
+        const wasYielding = cat.yielding;
+        const result = stepCat(cat, dt, cats, logicCtx);
+        if (result.status === 'yielding' && !wasYielding) cat.yieldCount = (cat.yieldCount || 0) + 1;
+        if (result.status === 'moved') setCatAction(cat, 'walk');
+        else if (result.status === 'paused') setCatAction(cat, 'idle');
+      });
+      resolveCatOverlap(cats, logicCtx);
+      cats.forEach(cat => { cat.obj.position.set(cat.x, 0, cat.z); cat.obj.rotation.y = cat.angle || 0; cat.hit.position.set(cat.x, .55, cat.z); });
+      if (flame) { flame.scale.y = 1 + Math.sin(elapsed * 7) * .16; flame.material.opacity = .78 + Math.sin(elapsed * 9) * .18; }
+      hotspotRings.forEach((r, i) => { if (r.material.opacity > 0) r.scale.setScalar(1 + Math.sin(elapsed * 4 + i) * .05); });
+    }
+    const projected = new THREE.Vector3();
+    function screenPos(x, y, z) { projected.set(x, y, z).project(camera); return { x: (projected.x * .5 + .5) * innerWidth, y: (-projected.y * .5 + .5) * innerHeight, visible: projected.z < 1 }; }
+    function updateLabels() {
+      // 名牌按屏幕空间自动避让：同一水平带上重叠的标签依次下移一行，文字不会互相盖住。
+      const placed = [];
+      hotspots.forEach(h => {
+        const s = screenPos(h.x + (h.px || 0), .98 + (h.lift || 0), h.z + (h.pz || 0));
+        const visible = s.visible;
+        h.plate.style.left = s.x + 'px';
+        // 用 flex 而不是 block：内联 display 会盖过样式表，写成 block 会让副标签挤回同一行。
+        h.plate.style.display = visible ? 'flex' : 'none';
+        h.plate.classList.toggle('active', hoveredHotspot === h);
+        if (!visible) return;
+        let y = s.y;
+        for (let pass = 0; pass < 3; pass++) {
+          const hit = placed.find(p => Math.abs(p.x - s.x) < 92 && Math.abs(p.y - y) < 26);
+          if (!hit) break;
+          y = hit.y + 30;
+        }
+        h.plate.style.top = y + 'px';
+        placed.push({ x: s.x, y });
+      });
+      cats.forEach(cat => { const s = screenPos(cat.x, .92, cat.z); cat.nameplate.style.left = s.x + 'px'; cat.nameplate.style.top = s.y + 'px'; cat.nameplate.style.display = s.visible ? 'block' : 'none'; });
+      if (hoveredCat) {
+        const s = screenPos(hoveredCat.x, 1.0, hoveredCat.z);
+        catTag.style.left = s.x + 'px'; catTag.style.top = s.y + 'px';
+        hoverRing.position.set(hoveredCat.x, .06, hoveredCat.z);
+      }
+    }
+    // 对话框左缘要跟菜单栏左缘齐：菜单栏是居中的，宽度随内容/字体变化，
+    // 所以直接量它的实际左边界写进 CSS 变量，窗口变化时再量一次。
+    // 手机端还多两件事：--dock-h 记「菜单栏从可见视口底部占掉多少」（对话框和弹层靠它让位，
+    // 房间铺成两行后菜单栏变高也不会算错），--dialog-h 记纸的高度（立绘贴在纸上沿，纸长高它就往上升）。
+    function syncDockLeft() {
+      const dock = $('#dock');
+      if (!dock) return;
+      const root = document.documentElement.style;
+      const dockRect = dock.getBoundingClientRect();
+      const uiBottom = ($('#ui') || document.body).getBoundingClientRect().bottom;
+      root.setProperty('--dock-left', Math.round(dockRect.left) + 'px');
+      root.setProperty('--dock-h', Math.round(Math.max(0, uiBottom - dockRect.top)) + 'px');
+      const dialog = $('#cat-dialog');
+      const paper = dialog && dialog.classList.contains('show') ? dialog.getBoundingClientRect().height : 0;
+      root.setProperty('--dialog-h', Math.round(paper) + 'px');
+    }
+    // 纸的高度会随打字和选项增减，用 ResizeObserver 跟着量：菜单栏也是同一套逻辑，
+    // 房间多一间、字体落下来变宽，都不用手工维护数字。
+    if (typeof ResizeObserver === 'function') {
+      const overlaySizes = new ResizeObserver(() => syncDockLeft());
+      overlaySizes.observe($('#dock'));
+      overlaySizes.observe($('#cat-dialog'));
+    }
+    // 手机浏览器工具栏收起/展开只改可见视口，不触发 resize，得单独听一次。
+    if (window.visualViewport) visualViewport.addEventListener('resize', () => syncDockLeft());
+    let portraitCam = null;
+    function resize() {
+      const a = innerWidth / innerHeight;
+      const portrait = a < .8;
+      // 竖屏把屋子转 90°：短边（9 格）横着放、长边（18 格）竖着放，
+      // 屋子才会占满竖屏，而不是被宽屏取景挤成中间一小块。
+      if (portrait !== portraitCam) {
+        portraitCam = portrait;
+        if (portrait) camera.position.set(27, 18, 4.5);
+        else camera.position.set(21, 18, 20.5);
+        controls.target.set(9, 0, 4.5);
+        camera.lookAt(9, 0, 4.5);
+        camera.zoom = portrait ? 1 : CONFIG.cameraZoom;
+      }
+      const targetAspect = portrait ? .9 : 1.55;
+      const halfH = 6.05 * (a < targetAspect ? targetAspect / a : 1);
+      camera.left = -halfH * a; camera.right = halfH * a; camera.top = halfH; camera.bottom = -halfH;
+      camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+      syncDockLeft();
+    }
+    addEventListener('resize', resize);
+    function loop(now) {
+      const rawDt = (now - lastTime) / 1000;
+      const dt = Math.min(rawDt, .1); lastTime = now;
+      // 打字机跟真实时间走，不用被物理步长截断的 dt，否则掉帧时字会明显变慢。
+      typewriterTick(Math.min(rawDt, .5));
+      accumulator += dt; while (accumulator >= CONFIG.step) { update(CONFIG.step); accumulator -= CONFIG.step; }
+      controls.update(); updateLabels(); renderer.render(scene, camera);
+    }
+
+    async function init() {
+      try {
+        resize();
+        const manifest = await fetch('./assets/models/home/manifest.json').then(r => r.json());
+        const texturePaths = {
+          'herringbone_parquet_Diffuse_1k.webp': './assets/textures/home/herringbone_parquet_Diffuse_1k.webp',
+          'herringbone_parquet_nor_gl_1k.webp': './assets/textures/home/herringbone_parquet_nor_gl_1k.webp',
+          'herringbone_parquet_Rough_1k.webp': './assets/textures/home/herringbone_parquet_Rough_1k.webp',
+          'dark_wooden_planks_Diffuse_1k.webp': './assets/textures/home/dark_wooden_planks_Diffuse_1k.webp',
+          'dark_wooden_planks_nor_gl_1k.webp': './assets/textures/home/dark_wooden_planks_nor_gl_1k.webp',
+          'dark_wooden_planks_Rough_1k.webp': './assets/textures/home/dark_wooden_planks_Rough_1k.webp',
+          'painted_plaster_wall_Diffuse_1k.webp': './assets/textures/home/painted_plaster_wall_Diffuse_1k.webp',
+          'painted_plaster_wall_nor_gl_1k.webp': './assets/textures/home/painted_plaster_wall_nor_gl_1k.webp',
+          'painted_plaster_wall_Rough_1k.webp': './assets/textures/home/painted_plaster_wall_Rough_1k.webp',
+          'decrepit_wallpaper_Diffuse_1k.webp': './assets/textures/home/decrepit_wallpaper_Diffuse_1k.webp',
+          'decrepit_wallpaper_nor_gl_1k.webp': './assets/textures/home/decrepit_wallpaper_nor_gl_1k.webp',
+          'decrepit_wallpaper_Rough_1k.webp': './assets/textures/home/decrepit_wallpaper_Rough_1k.webp',
+          'patterned_plaster_wall_Diffuse_1k.webp': './assets/textures/home/patterned_plaster_wall_Diffuse_1k.webp',
+          'velour_velvet_Diffuse_1k.webp': './assets/textures/home/velour_velvet_Diffuse_1k.webp',
+          'velour_velvet_nor_gl_1k.webp': './assets/textures/home/velour_velvet_nor_gl_1k.webp',
+          'velour_velvet_Rough_1k.webp': './assets/textures/home/velour_velvet_Rough_1k.webp',
+          'quatrefoil_jacquard_fabric_Diffuse_1k.webp': './assets/textures/home/quatrefoil_jacquard_fabric_Diffuse_1k.webp'
+        };
+        // 模型文件名没变、内容换成了 Draco 版，而静态资源是 immutable（缓存一年）：
+        // 不带版本号的话，浏览器会一直拿旧的未压缩 .bin。改模型必须同步改这个值。
+        // draco2：第一版只给 .gltf 加了版本，内部的 .bin 引用没有，于是「新 gltf +
+        // 缓存里的旧 bin」→ Draco 解压失败 → 家具全不显示（只有 .glb 的电视和猫还在）。
+        // 现在 gltf 内部的 buffers/images 也带同一个版本串，改几何必须两处一起改。
+        const ASSET_V = '?v=20261202-draco2';
+        // 纹理单独一个版本号：这轮把 640/512 统一降到 256，模型没动，
+        // 共用一个版本号会逼浏览器把已经缓存好的模型再下一遍。
+        // 家具自带纹理（gltf 内部 uri）不在这里，它们跟着 gltf 走缓存，视觉一致。
+        const TEX_V = '?v=20261202-t256';
+        const jobs = [
+          loader.loadAsync('./assets/models/cats/animal-cat.glb' + ASSET_V).then(g => ['cat', g]),
+          loader.loadAsync('./assets/models/furniture/televisionVintage.glb' + ASSET_V).then(g => ['television_vintage', g]),
+          ...manifest.models.filter(m => m.file).map(m => loader.loadAsync(m.file + ASSET_V).then(g => [m.id, g])),
+          ...Object.entries(texturePaths).map(([key, path]) => loadTexture(key, path + TEX_V, key.includes('Diffuse')).then(() => ['tex', key]))
+        ];
+        const settled = await Promise.allSettled(jobs);
+        settled.forEach((r, i) => { if (r.status === 'fulfilled' && r.value[0] !== 'tex') models[r.value[0]] = r.value[1]; else if (r.status === 'rejected') console.warn('跳过加载失败的资源', i, r.reason.message); });
+        buildMaterials(); buildFloors(); buildWalls(); buildFurniture(); resolveFurniturePlacement(); buildCats();
+        // 运行时自检：供无头浏览器验证资源、猫咪间距、家具穿墙和名牌数量。
+        window.__mimiDebug = { cats, cells, obstacles, propBoxes, wallBoxes, hotspots, logicCtx, modelCount: Object.keys(models).length, textureCount: Object.keys(textures).length };
+        // === 宿主站点接入点 ===
+        // 同目录下放一份 home-ext.js，站点就能用真实数据接管场景（增删猫、把猫放进房间、定住动作）。
+        // 契约见 docs/home-ext-api.md；没有这个文件就只跑演示剧本，不影响页面本身。
+        // tvSource 由宿主注册：点电视时才被调用（访客零请求），返回 { body } / { redirect } / null。
+        // board 由宿主注册：点其他家具时调 board.open(action, hotspot)，内容与请求全在宿主侧。
+        // music 是场景自带的音频能力，面板（宿主）拿它换唱片、调音量、静音。
+        window.__home = {
+          cats, createCat, removeCat, setCatAction, setCatPath, freePointInRoom, roomOf, logicCtx,
+          tvSource: null, board: null,
+          music: {
+            state: musicState,
+            play: () => { setAudio(true); return musicState(); },
+            pause: () => { setAudio(false); return musicState(); },
+            toggle: () => { setAudio(!audioOn); return musicState(); },
+            next: () => { selectTrack(musicTrack + 1); return musicState(); },
+            prev: () => { selectTrack(musicTrack - 1); return musicState(); },
+            select: index => { selectTrack(Number(index) || 0); return musicState(); },
+            setVolume: value => { musicVolume = Math.min(1, Math.max(0, Number(value) || 0)); return musicState(); },
+            mute: on => { musicMuted = !!on; syncMusicBtn(); return musicState(); }
+          }
+        };
+        import('./home-ext.js').catch(err => console.warn('home-ext 未加载（可选扩展）', err));
+        // 对话与配置页的调试入口：无头测试可以不点 3D 场景，直接驱动 UI 状态。
+        window.__mimiDebug.openCat = id => { const c = cats.find(x => x.id === id); if (!c) return false; openCatDialog(c); return true; };
+        window.__mimiDebug.openConfig = () => { openConfig(); return true; };
+        window.__mimiDebug.openTv = () => { openTvPanel(); return true; };
+        window.__mimiDebug.openHotspotAction = action => {
+          const h = hotspots.find(x => x.action === action);
+          if (!h) return false;
+          openBoard(h);
+          return true;
+        };
+        window.__mimiDebug.tvPanel = () => ({
+          open: $('#tv-panel').classList.contains('show'),
+          lines: [...document.querySelectorAll('#tv-screen .tv-line')].map(p => p.textContent),
+          meta: ($('#tv-screen .tv-meta') || {}).textContent || null
+        });
+        window.__mimiDebug.dialog = () => ({
+          open: $('#cat-dialog').classList.contains('show'),
+          cat: activeCat && activeCat.id,
+          name: $('#cd-name').textContent, duty: $('#cd-role').textContent,
+          state: $('#cd-state-text').textContent, dot: $('#cd-dot').className,
+          line: $('#cd-line').textContent,
+          options: [...document.querySelectorAll('#cd-options .cd-opt')].map(b => b.textContent),
+          spriteRects: document.querySelectorAll('#cat-portrait .cp-img').length,
+          spriteLoaded: (() => { const i = document.querySelector('#cat-portrait .cp-img'); return !!i && i.naturalWidth > 0; })(),
+          configOpen: $('#config-panel').classList.contains('show')
+        });
+        window.__mimiDebug.pickOption = i => { const b = document.querySelectorAll('#cd-options .cd-opt')[i]; if (!b) return false; b.click(); return true; };
+        window.__mimiDebug.openHotspot = title => {
+          const h = hotspots.find(x => x.title === title); if (!h) return false;
+          if (h.action === 'config') openConfig(); else if (h.action === 'invest') openTvPanel(); else showHotspotInfo(h);
+          return true;
+        };
+        // 把猫的世界坐标投到屏幕上，测试脚本可以直接模拟一次真实点击。
+        window.__mimiDebug.catScreen = id => {
+          const c = cats.find(x => x.id === id); if (!c) return null;
+          const v = new THREE.Vector3(c.x, .28, c.z).project(camera);
+          return { x: (v.x * .5 + .5) * innerWidth, y: (-v.y * .5 + .5) * innerHeight };
+        };
+        window.__mimiCheck = () => {
+          let minPair = Infinity, staticBad = 0;
+          cats.forEach(cat => { if (!canOccupyStatic(cat.x, cat.z, logicCtx)) staticBad++; });
+          for (let i = 0; i < cats.length; i++) for (let j = i + 1; j < cats.length; j++) minPair = Math.min(minPair, Math.hypot(cats[i].x - cats[j].x, cats[i].z - cats[j].z));
+          return { ready: true, models: window.__mimiDebug.modelCount, textures: window.__mimiDebug.textureCount, cats: cats.length, cells: cells.length, obstacles: obstacles.length, hotspots: hotspots.length, nameplates: document.querySelectorAll('.prop-nameplate').length, minPair, required: MIN_CAT_DISTANCE, staticBad };
+        };
+        window.__mimiOverlaps = () => {
+          const propPairs = [], propWall = [];
+          for (let i = 0; i < propBoxes.length; i++) for (let j = i + 1; j < propBoxes.length; j++) {
+            const o = overlapRect(propBoxes[i].rect, propBoxes[j].rect);
+            if (o && o.area > .012) propPairs.push({ a: propBoxes[i].label, b: propBoxes[j].label, area: +o.area.toFixed(3), ox: +o.ox.toFixed(2), oz: +o.oz.toFixed(2) });
+          }
+          propBoxes.forEach(p => wallBoxes.forEach(w => {
+            const o = overlapRect(p.rect, w);
+            if (o && o.area > .018) propWall.push({ prop: p.label, wall: w.outer ? 'outer' : 'inner', type: w.type, area: +o.area.toFixed(3), ox: +o.ox.toFixed(2), oz: +o.oz.toFixed(2), wallBox: { minX: +w.minX.toFixed(2), maxX: +w.maxX.toFixed(2), minZ: +w.minZ.toFixed(2), maxZ: +w.maxZ.toFixed(2) } });
+          }));
+          propPairs.sort((a, b) => b.area - a.area); propWall.sort((a, b) => b.area - a.area);
+          return { propCount: propBoxes.length, wallCount: wallBoxes.length, propPairs: propPairs.slice(0, 30), propWall: propWall.slice(0, 30), propPairCount: propPairs.length, propWallCount: propWall.length };
+        };
+        window.__mimiSetView = (pos, target, zoom = 1.6) => {
+          camera.position.set(pos[0], pos[1], pos[2]); controls.target.set(target[0], target[1], target[2]);
+          camera.zoom = zoom; camera.updateProjectionMatrix(); controls.update();
+        };
+        // 过门会车自检：让行次数、最长原地停滞，用来确认没有猫被卡在门口。
+        window.__mimiTraffic = () => ({
+          yields: cats.map(c => ({ id: c.id, yields: c.yieldCount || 0 })),
+          stalls: cats.map(c => ({ id: c.id, x: +c.x.toFixed(2), z: +c.z.toFixed(2), stall: +(c.stallTime || 0).toFixed(2), yielding: !!c.yielding })),
+          maxStall: +Math.max(...cats.map(c => c.stallTime || 0)).toFixed(2),
+          wallsLowered: true
+        });
+        // 场景体检：猫的身高 vs 门洞净高（判断会不会钻门框时穿模）、
+        // 家具是否离地悬空、家具包围盒是否越出屋子轮廓。
+        window.__mimiAudit = () => {
+          const inHouse = (x, z) => cells.some(c => x >= c.x && x <= c.x + 1 && z >= c.z && z <= c.z + 1);
+          const catHeights = cats.map(c => {
+            const b = new THREE.Box3().setFromObject(c.obj);
+            return { id: c.id, height: +(b.max.y - b.min.y).toFixed(3) };
+          });
+          const doors = wallBoxes.filter(w => w.type === 'door').map(w => ({
+            x: +w.minX.toFixed(2), z: +w.minZ.toFixed(2),
+            postHeight: +(w.postHeight ?? 0).toFixed(2),
+            lintelBottom: +(w.lintelBottom ?? 0).toFixed(2)
+          }));
+          const furniture = allProps.map(p => {
+            const b = new THREE.Box3().setFromObject(p.holder);
+            const corners = [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.min.x, b.max.z], [b.max.x, b.max.z]];
+            const outside = corners.filter(([x, z]) => !inHouse(x, z)).length;
+            return {
+              label: p.label, collision: p.collision, mounted: !!p.mounted,
+              minY: +b.min.y.toFixed(3), maxY: +b.max.y.toFixed(3),
+              minX: +b.min.x.toFixed(2), maxX: +b.max.x.toFixed(2),
+              minZ: +b.min.z.toFixed(2), maxZ: +b.max.z.toFixed(2),
+              outsideCorners: outside
+            };
+          });
+          // 悬空判定：离地超过 5cm，且正下方没有任何家具托着（桌面摆件不算悬空）。
+          const floating = furniture.filter(f => {
+            if (f.minY <= .05) return false;
+            if (f.mounted) return false;   // 挂墙件不需要地面支撑
+            const cx = (f.minX + f.maxX) / 2, cz = (f.minZ + f.maxZ) / 2;
+            return !furniture.some(o => o !== f
+              && o.maxY > f.minY - .16 && o.maxY < f.minY + .04
+              && cx > o.minX - .05 && cx < o.maxX + .05 && cz > o.minZ - .05 && cz < o.maxZ + .05);
+          });
+          return {
+            catMaxHeight: Math.max(...catHeights.map(c => c.height)),
+            catHeights,
+            doorLintelMin: Math.min(...doors.map(d => d.lintelBottom)),
+            doors,
+            propCount: furniture.length,
+            furniture,
+            floating,
+            outside: furniture.filter(f => f.outsideCorners > 0)
+          };
+        };
+        window.__mimiReady = true;
+        loadBar.style.width = '100%'; loadSub.textContent = '家已经暖起来了';
+        setTimeout(() => { loading.classList.add('hide'); toast('欢迎回家 · 悬浮猫咪会停下，点击带名牌的家具可以打开功能'); }, 500);
+        renderer.setAnimationLoop(loop);
+      } catch (err) { console.error(err); loadSub.textContent = '加载失败：' + err.message; }
+    }
+    init();
+  </script>
+</body>
+</html>

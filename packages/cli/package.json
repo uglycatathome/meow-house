@@ -1,0 +1,16 @@
+{
+  "name": "@meow/cli",
+  "version": "0.0.1",
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "meow-house 命令行：脚手架、本地调试、插件安装、打包",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "meow": "./src/main.ts"
+  },
+  "files": [
+    "src"
+  ]
+}

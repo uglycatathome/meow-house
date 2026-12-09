@@ -1,0 +1,33 @@
+# 依赖与产物
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# 运行数据与真实配置 —— 永不进仓（见 docs/DEV-PLAN.md 4.3 禁入清单）
+config/
+data/
+research/
+runtime/
+
+# 密钥与环境
+.env
+.env.*
+!.env.example
+
+# 内部文档：只在本地维护，不入仓
+docs/DEV-PLAN.md
+
+# 本地工具
+.workbuddy/
+.trae/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 日志与临时文件
+*.log
+npm-debug.log*
+.tmp/
+tmp/

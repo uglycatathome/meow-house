@@ -1,0 +1,41 @@
+{
+  "name": "meow-house",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "A home for your AI agents",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "plugins/builtin/*"
+  ],
+  "scripts": {
+    "dev": "tsx watch packages/core/src/main.ts",
+    "dev:admin": "vite --config admin/vite.config.ts",
+    "start": "node dist/packages/core/src/main.js",
+    "build": "npm run build:admin && npm run build:server",
+    "build:server": "tsc -p tsconfig.build.json",
+    "build:admin": "vite build --config admin/vite.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p admin/tsconfig.json",
+    "test": "vitest run",
+    "boundary": "node scripts/boundary-check.mjs",
+    "boundary:selftest": "node scripts/boundary-selftest.mjs",
+    "check": "npm run boundary && npm run typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "@vitejs/plugin-react": "^4.3.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.1.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vitest": "^2.1.8"
+  }
+}
