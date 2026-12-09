@@ -41,8 +41,15 @@ export const providerSchema = z.object({
     .object({
       rpm: z.number().int().positive().default(60),
       timeoutSec: z.number().int().positive().default(120),
+      /**
+       * 每百万 token 的单价（美元）。**没配就是 0，预算闸不生效**——
+       * 与其编一个假单价，不如承认「算不出钱」，账本照样记 token。
+       * 两项目都配了，AiService 才能把月度预算闸落到实处。
+       */
+      inputUsdPerMillion: z.number().nonnegative().default(0),
+      outputUsdPerMillion: z.number().nonnegative().default(0),
     })
-    .default({ rpm: 60, timeoutSec: 120 }),
+    .default({ rpm: 60, timeoutSec: 120, inputUsdPerMillion: 0, outputUsdPerMillion: 0 }),
 });
 
 export const providersFileSchema = z.object({

@@ -14,3 +14,6 @@ export type {
   HostClient,
   HostClientOptions,
 } from './client.js';
+
+export { decodeEntities, parseFeed } from './feed.js';
+export type { FeedItem } from './feed.js';

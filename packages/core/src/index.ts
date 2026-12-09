@@ -76,3 +76,21 @@ export {
   serializeRecord,
 } from './data/records.js';
 export type { ParsedRecord, RecordInput, RecordPathInfo } from './data/records.js';
+
+export { AiService, AiBudgetExceededError, estimateCostUsd } from './ai/aiService.js';
+export type { AiPricing, AiServiceOptions, ChatInput, ChatMessage, ChatResult } from './ai/aiService.js';
+export { AiUsageLedger } from './ai/usage.js';
+export type { AiUsageLedgerOptions, AiUsageMonth } from './ai/usage.js';
+
+export { EventBus } from './events/bus.js';
+export type { InternalEvent, InternalEventHandler } from './events/bus.js';
+
+export { LogStore, localDate } from './logs/store.js';
+export type { AgentRunStat, LogEntry, LogLevel, LogQuery, LogStats, LogStoreOptions } from './logs/store.js';
+export { EventLog } from './logs/logger.js';
+export type { RecordOptions } from './logs/logger.js';
+
+export { HealthReporter, buildHealthReport, extractAttention } from './health/reporter.js';
+export type { HealthOutboxPort, HealthReporterOptions, HealthRunResult, HealthStatus } from './health/reporter.js';
+export { collectHealth } from './health/status.js';
+export type { HealthDeps, HealthPayload, RunningAgentsPort } from './health/status.js';

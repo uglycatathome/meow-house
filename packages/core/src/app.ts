@@ -3,6 +3,9 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { ConfigStore } from './config/configStore.js';
+import { collectHealth, type RunningAgentsPort } from './health/status.js';
+import type { LogStore } from './logs/store.js';
 import { resolveHousePaths, type HousePaths } from './paths.js';
 
 const CORE_VERSION = '0.0.1';
@@ -12,23 +15,42 @@ export interface BuildAppOptions {
   root?: string;
   /** Fastify 日志开关，测试里传 false */
   logger?: boolean;
+  /**
+   * 下面三项是可选的「现有模块注入」。P1 第 5 段由启动装配统一传入；
+   * 不传时 `/api/health` 仍然可用，只是少了配置与日志这两块真实状态。
+   */
+  config?: ConfigStore;
+  logStore?: LogStore;
+  runner?: RunningAgentsPort;
+  startedAt?: Date;
 }
 
 /**
- * P0 的最小宿主：只提供只读接口 + 两个静态目录。
+ * 宿主装配。
  *
- * 刻意不引入调度、数据、投递 —— 那是 P1 的事。P0 的目标是让「3D 小屋 + 控制台
- * 能被同一个进程提供」，并把路径与端口约定钉死，后续每期只往里加模块。
+ * P1 逐段往里加模块：第 2 段接上健康探针（配置 / 日志 / 运行中的猫），
+ * 第 5 段再接路由、SSE 与启动装配。**这里不加载配置**——那是 index.ts 的职责，
+ * 免得「构建一个 app」这种测试行为顺带读一遍用户的 config/。
  */
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? true });
   const paths: HousePaths = resolveHousePaths(options.root);
+  const startedAt = options.startedAt ?? new Date();
 
-  app.get('/api/health', async () => ({
-    ok: true,
-    core: '@meow-house/core',
-    version: CORE_VERSION,
-  }));
+  /**
+   * 探活兼「现在能不能重启」：`running > 0` 说明有班次在跑，部署会打断它。
+   * 返回体里的 config.loaded / logs.days 是为了排障时一眼看出「是不是配置没读到」，
+   * 而不是让人去翻进程日志。
+   */
+  app.get('/api/health', async () =>
+    collectHealth({
+      version: CORE_VERSION,
+      startedAt,
+      config: options.config,
+      logStore: options.logStore,
+      runner: options.runner,
+    }),
+  );
 
   /**
    * 名册只读。部署期把已安装插件里的猫导出为 web/roster.json（P5 生成），
