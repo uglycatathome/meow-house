@@ -66,6 +66,8 @@ const cases = [
   },
   {
     name: '线上 IP 应被拦',
+    // 用 example.com 的公网地址做样本：规则要能拦「任意公网 IPv4」，
+    // 而样本本身不能是任何人的真实主机地址
     files: { ...base(), 'docs/note.md': '部署在 93.184.216.34 上\n' },
     expect: 1,
     rule: 'banned:prod-ip',
@@ -77,15 +79,23 @@ const cases = [
     rule: 'banned:local-path-win',
   },
   {
-    // 真实踩过的坑：web/assets 里的 manifest.json 把路径转义成了 C:\\Users/nobody，
+    // 真实踩过的坑：web/assets 里的 manifest.json 把路径转义成了双反斜杠，
     // 只匹配单反斜杠的规则会漏掉它。
     name: 'JSON 里转义后的 Windows 路径应被拦',
     files: {
       ...base(),
-      'web/assets/models/home/manifest.json': '{"error":"ENOENT: open \'C:\\\\Users/nobody\\\\x\'"}\n',
+      'web/assets/models/home/manifest.json': '{"error":"ENOENT: open \'C:\\\\Users\\\\nobody\\\\x\'"}\n',
     },
     expect: 1,
     rule: 'banned:win-abs-path',
+  },
+  {
+    name: '回环与内网 IP 不应误报',
+    files: {
+      ...base(),
+      'src/c.ts': 'const u = "http://127.0.0.1:3000/api";\nconst lan = "192.168.1.5";\nconst docker = "172.17.0.2";\n',
+    },
+    expect: 0,
   },
   {
     name: '普通 URL 不应误报',
