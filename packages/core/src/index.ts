@@ -105,3 +105,50 @@ export { sendWithDeliverer } from './delivery/senders.js';
 export type { Message } from './delivery/senders.js';
 export { pickOverdue, startDeliveryWatchdog } from './delivery/watchdog.js';
 export type { DeliveryWatchdog, DeliveryWatchdogOptions } from './delivery/watchdog.js';
+
+export { ActionLibrary } from './agents/actions.js';
+export type { ActionLibraryOptions } from './agents/actions.js';
+export { CopyService } from './agents/copy.js';
+export type { CopyMeta, CopyServiceOptions } from './agents/copy.js';
+export { AgentRegistry } from './agents/registry.js';
+export type { AgentRegistryOptions } from './agents/registry.js';
+export { AgentRunner, clipOutput, MAX_OUTPUT, runsDir, summarizeFailure } from './agents/runner.js';
+export type {
+  ActionExecutor,
+  ActionHandler,
+  ActionRunHooks,
+  AgentEventPort,
+  AgentRunnerOptions,
+  LastRun,
+  RunOptions,
+  RunResult,
+} from './agents/runner.js';
+export { AgentStateStore } from './agents/state.js';
+export { classifyRunHistory, expectedFirstRunToday, Scheduler } from './agents/scheduler.js';
+export type {
+  AgentRegistryPort,
+  AgentRunnerPort,
+  RunHistory,
+  SchedulerOptions,
+} from './agents/scheduler.js';
+export { actionSchema, agentSchema, roomSchema } from './agents/schema.js';
+export type {
+  ActionAiDefaults,
+  ActionInstance,
+  ActionMeta,
+  ActionMode,
+  ActionOnError,
+  ActionParam,
+  ActionParamType,
+  ActionRunState,
+  AgentMetaV3,
+  AgentRuntimeState,
+  AgentTrigger,
+  CatMeta,
+  CatState,
+  ResolvedAction,
+  RoomId,
+  RunStatus,
+  RunUsage,
+  TriggerType,
+} from './agents/types.js';
