@@ -143,6 +143,11 @@ export interface ActionRunHooks {
   readonly authorizedTargets: readonly string[];
   readonly action: ResolvedAction;
   readonly input: unknown;
+  /**
+   * 本次运行的一次性票。P1 在进程内跑动作时，执行器拿它调内部路由；
+   * P4 把它交给子进程（就是老仓的 `MIMI_TOKEN`）。
+   */
+  readonly runToken: string;
   /** 追加一行到运行记录的「标准输出」 */
   log(message: string): void;
   addUsage(usage: RunUsage): void;
@@ -306,6 +311,7 @@ export class AgentRunner {
         depth,
         parentRunId,
         authorizedTargets,
+        runToken: token,
         action,
         get input() {
           return input;

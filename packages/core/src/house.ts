@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { ActionLibrary } from './agents/actions.js';
 import { CopyService } from './agents/copy.js';
 import { AgentRegistry } from './agents/registry.js';
+import { ScriptActionExecutor } from './agents/executor.js';
 import { AgentRunner, type ActionExecutor } from './agents/runner.js';
 import { RunContextStore } from './agents/runContext.js';
 import { Scheduler } from './agents/scheduler.js';
@@ -49,8 +50,9 @@ export interface HouseOptions {
   agentsDir?: string;
   actionsDir?: string;
   /**
-   * 动作执行器。**不传时每个动作都会判失败**（「没有可执行的脚本」），
-   * 这是有意的：装配只能证明「管线通了」，具体一步干什么必须由执行器说明白。
+   * 动作执行器。不传时用进程内的 {@link ScriptActionExecutor}（老格式 `main.ts`，
+   * 经内部路由拿宿主能力）。传了就用传进来的——测试里常传一个只做空转的假执行器，
+   * 用来把「装配对不对」和「动作实现有没有」分开验。
    */
   executor?: ActionExecutor;
   logger?: boolean;
@@ -141,6 +143,12 @@ export async function createHouse(options: HouseOptions): Promise<House> {
   const logs = new EventLog(logStore, (message) => console.error('log write failed:', message));
   const ai = new AiService({ config, usage: new AiUsageLedger({ paths }), logs });
 
+  // 默认执行器：真跑动作脚本。宿主（app）还没建好，装配末尾再 bindHost。
+  // 传了 executor 就用传进来的（测试里的假执行器），不去动它的宿主。
+  const scriptExecutor = options.executor
+    ? null
+    : new ScriptActionExecutor({ cacheDir: path.join(paths.data, '.cache', 'actions') });
+
   const runner = new AgentRunner({
     paths,
     state,
@@ -150,7 +158,7 @@ export async function createHouse(options: HouseOptions): Promise<House> {
     runCtx,
     // 没有执行器也给一个「什么都不会」的：运行会明确报「没有可执行的脚本」，
     // 而不是静默成功写一条空记录
-    executor: options.executor ?? { resolve: () => null },
+    executor: options.executor ?? scriptExecutor!,
   });
 
   const indexer = new Indexer({ paths, dedupe, channels: config.getChannels() });
@@ -255,6 +263,11 @@ export async function createHouse(options: HouseOptions): Promise<House> {
     logs,
   });
 
+  // 动作脚本要调内部接口：此刻路由已挂完，把 inject 接到执行器的运行绑定上。
+  // 走 inject 而不是真 HTTP，是为了让「权限」只有一份实现——动作和外部调用者
+  // 过的是同一组路由、同一套 io 校验与 internal.denied 记录。
+  scriptExecutor?.bindHost({ call: (token, p, callOptions) => injectInternal(app, token, p, callOptions) });
+
   return {
     app,
     paths,
@@ -282,4 +295,32 @@ export async function createHouse(options: HouseOptions): Promise<House> {
     ai,
     health,
   };
+}
+
+/**
+ * 动作脚本 → 内部路由的进程内通道。
+ *
+ * 用 `app.inject()` 而不是真 HTTP，有三个好处：不用先 listen（测试里能直接跑）、
+ * 不占端口、不经过一次 TCP 编解码；同时它走的仍是完整请求生命周期——
+ * `/api/internal` 的 token 钩子、io 校验、`internal.denied` / `internal.stale-token`
+ * 记录一条不少。动作里看到的失败信息也按「状态码 + 响应体」给，和老仓 HTTP 版一致
+ * （`ctx.outbox.get()` 正是靠 404 判断「没有这一封」）。
+ */
+async function injectInternal(
+  app: FastifyInstance,
+  token: string,
+  internalPath: string,
+  options: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown } = {},
+): Promise<unknown> {
+  const method = options.method ?? 'GET';
+  const response = await app.inject({
+    method,
+    url: `/api/internal${internalPath}`,
+    headers: { authorization: `Bearer ${token}` },
+    ...(options.body === undefined ? {} : { payload: options.body as Record<string, unknown> }),
+  });
+  if (response.statusCode >= 400) {
+    throw new Error(`内部接口 ${internalPath} 失败: ${response.statusCode} ${response.body}`);
+  }
+  return response.body ? JSON.parse(response.body) : undefined;
 }

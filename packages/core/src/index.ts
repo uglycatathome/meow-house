@@ -185,4 +185,6 @@ export { isIgnoredPath, ReloadCoordinator } from './runtime/reload.js';
 export type { ReloadStatus } from './runtime/reload.js';
 
 export { actionContextOf, RunContextStore } from './agents/runContext.js';
+export { ScriptActionExecutor, readActionSource } from './agents/executor.js';
+export type { ExecutorHost, ScriptExecutorOptions } from './agents/executor.js';
 export type { RunActionContext, RunContext } from './agents/runContext.js';

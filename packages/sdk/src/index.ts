@@ -17,3 +17,11 @@ export type {
 
 export { decodeEntities, parseFeed } from './feed.js';
 export type { FeedItem } from './feed.js';
+
+export { CATEGORY_LABELS, renderDigest } from './digest.js';
+export type { DigestItem } from './digest.js';
+export { parseJsonLoose } from './json.js';
+export { ctx, runPromptAction } from './ctx.js';
+export type { SdkRecord, SdkSource } from './ctx.js';
+export { currentBinding, withRunBinding } from './run.js';
+export type { HostCall, HostCallOptions, RunActionInfo, RunBinding } from './run.js';
