@@ -105,6 +105,14 @@ export class ScriptActionExecutor implements ActionExecutor {
   private readonly cacheDir: string;
   private readonly sdkEntry: string;
   private host: ExecutorHost | null = null;
+  /**
+   * 同一个产物正在打包时的在飞任务。
+   *
+   * 两只猫引用同一个动作、或同一班的两个动作撞在同一毫秒，都会对同一个 outfile
+   * 同时 build：esbuild 写同一个文件、另一个 import 读到半截，会偶发
+   * 「模块不存在 / 语法错」。按 outfile 去重比加全局锁精确，也不挡不同动作并发。
+   */
+  private readonly building = new Map<string, Promise<Record<string, unknown>>>();
 
   constructor(options: ScriptExecutorOptions) {
     this.cacheDir = options.cacheDir;
@@ -193,7 +201,11 @@ export class ScriptActionExecutor implements ActionExecutor {
       const outDir = path.join(this.cacheDir, action.id);
       await mkdir(outDir, { recursive: true });
       const outfile = path.join(outDir, `${stamp}.mjs`);
-      if (!existsSync(outfile)) {
+      const inflight = this.building.get(outfile);
+      if (inflight) return inflight;
+
+      const job = (async () => {
+        if (existsSync(outfile)) return (await import(pathToUrl(outfile))) as Record<string, unknown>;
         const sdkEntry = this.sdkEntry;
         const result = await build({
           entryPoints: [scriptPath],
@@ -219,8 +231,15 @@ export class ScriptActionExecutor implements ActionExecutor {
           throw new Error(`打包 ${action.id} 失败: ${result.errors[0]?.text ?? '未知错误'}`);
         }
         if (!existsSync(outfile)) throw new Error(`打包 ${action.id} 没有产出 ${outfile}`);
+        return (await import(pathToUrl(outfile))) as Record<string, unknown>;
+      })();
+
+      this.building.set(outfile, job);
+      try {
+        return await job;
+      } finally {
+        this.building.delete(outfile);
       }
-      return (await import(pathToUrl(outfile))) as Record<string, unknown>;
     })();
   }
 }
