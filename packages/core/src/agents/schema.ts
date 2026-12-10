@@ -75,6 +75,11 @@ export const agentSchema = z.object({
       retries: z.number().int().min(0).default(1),
       maxConcurrent: z.number().int().positive().default(1),
       misfire: z.enum(['skip', 'run_once']).default('skip'),
+      // 下面三项可选，缺省 = 沿用老行为（token 不限、输出 8MB、内存不限）。
+      // 写死默认值会悄悄改变已上线猫的行为，加配额这件事必须显式。
+      maxTokens: z.number().int().positive().optional(),
+      maxOutputBytes: z.number().int().positive().optional(),
+      maxMemoryBytes: z.number().int().positive().optional(),
     })
     .default({ timeoutSec: 300, retries: 1, maxConcurrent: 1, misfire: 'skip' }),
   ai: z.object({

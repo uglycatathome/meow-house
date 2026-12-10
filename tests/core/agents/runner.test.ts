@@ -10,6 +10,7 @@ import {
 import { AgentStateStore } from '../../../packages/core/src/agents/state.ts';
 import type { ActionExecutor, ActionHandler, ActionRunHooks } from '../../../packages/core/src/agents/runner.ts';
 import type { AgentMetaV3, ResolvedAction } from '../../../packages/core/src/agents/types.ts';
+import { CapabilitySet } from '../../../packages/core/src/permissions/capabilities.ts';
 import { EventBus } from '../../../packages/core/src/events/bus.ts';
 import { readMd } from '../../../packages/core/src/lib/mdFile.ts';
 import { EventLog } from '../../../packages/core/src/logs/logger.ts';
@@ -38,6 +39,7 @@ function action(overrides: Partial<ResolvedAction> = {}): ResolvedAction {
     room: 'news-house',
     params: {},
     io: { read: [], write: [] },
+    capabilities: CapabilitySet.unrestricted(),
     ai: { provider: 'fake', model: 'fake', temperature: 0.3 },
     onError: 'stop',
     scriptPath: null,

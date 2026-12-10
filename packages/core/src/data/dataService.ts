@@ -4,14 +4,17 @@ import { newRecordId, toIsoString } from '../lib/ids.js';
 import { writeMd } from '../lib/mdFile.js';
 import { walkMdFiles } from '../lib/walk.js';
 import type { HousePaths } from '../paths.js';
+import { actorOf, assertDataRead, assertDataWrite, type Actor, type ActorInput } from '../permissions/capabilities.js';
 import type { DataErrorCode, DataRecord, Zone } from '../types.js';
 import { DedupeIndex } from './dedupe.js';
 import { parseRecord, recordFilePath, type RecordInput } from './records.js';
 
 /**
- * 一个插件（或猫）在本次运行里声明的读写范围。
- * P1 先按「精确频道名 + `*` 通配」判断；P3 会把这里换成 manifest 的
- * `data:read:news-*` 能力串，届时只改这一个类型的使用处，不动存储层。
+ * 一个插件（或猫）声明在本次运行里的读写频道。
+ *
+ * P3 起这只是**权限的数据部分**：真正的判断在 `permissions/capabilities.ts`，
+ * `DataService` 只负责在入口调 {@link assertDataWrite} / {@link assertDataRead}。
+ * 保留这个类型是因为 `action.md` 的 io 就是它，运行时解析出来的也是它。
  */
 export interface IoPermission {
   read: string[];
@@ -53,7 +56,8 @@ export class DataService {
     this.dedupe = opts.dedupe;
   }
 
-  async write(ctx: { agentId: string; io: IoPermission }, input: RecordInput): Promise<DataRecord> {
+  async write(ctx: ActorInput | Actor, input: RecordInput): Promise<DataRecord> {
+    const actor = actorOf(ctx);
     if (input.zone !== 'inbox' && input.zone !== 'channels') {
       throw new DataError('forbidden', 'MVP 阶段 agent 只能写入 inbox 或 channels');
     }
@@ -62,9 +66,8 @@ export class DataService {
       throw new DataError('invalid', `非法频道名: ${input.channel}`);
     }
 
-    if (!ctx.io.write.includes(input.channel) && !ctx.io.write.includes('*')) {
-      throw new DataError('forbidden', `agent ${ctx.agentId} 无权写入频道 ${input.channel}`);
-    }
+    // 唯一的写权限判定点。路由不再自己判一次：重复的判据迟早会与这里分叉。
+    assertDataWrite(actor, input.channel);
 
     if (input.dedupe_key && this.dedupe.has(input.dedupe_key)) {
       throw new DataError('duplicate', `重复内容: ${input.dedupe_key}`);
@@ -76,7 +79,7 @@ export class DataService {
       id: newRecordId(now),
       zone: input.zone,
       channel: input.channel,
-      agent: ctx.agentId,
+      agent: actor.agentId,
       created_at: toIsoString(now),
       status: input.status ?? 'ready',
       retention: input.retention ?? 'normal',
@@ -101,8 +104,16 @@ export class DataService {
     return record;
   }
 
-  /** 列出某区域的记录，按 created_at 倒序。坏文件跳过，不让一个文件拖垮列表。 */
-  async list(filter: { zone: Zone; channel?: string; limit?: number }): Promise<DataRecord[]> {
+  /**
+   * 列出某区域的记录，按 created_at 倒序。坏文件跳过，不让一个文件拖垮列表。
+   *
+   * `actor` 传 `null` 表示内核自己（面板、清理、索引重建）：那些调用是管理员视角，
+   * 不该被某只猫的 io 限制。传了就只返回它读得到的频道。
+   */
+  async list(
+    filter: { zone: Zone; channel?: string; limit?: number },
+    actor?: ActorInput | Actor | null,
+  ): Promise<DataRecord[]> {
     const files = await walkMdFiles(path.join(this.dataRoot, filter.zone));
     const records: DataRecord[] = [];
     for (const file of files) {
@@ -113,9 +124,13 @@ export class DataService {
       }
     }
     records.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-    const filtered = filter.channel
-      ? records.filter((record) => record.channel === filter.channel)
-      : records;
+    const actorCaps = actor ? actorOf(actor) : null;
+    // 明确要某个频道：越权就报 403，别静默返回空数组——「这里没有」与「不给你看」必须能区分
+    if (filter.channel && actorCaps) assertDataRead(actorCaps, filter.channel);
+    const filtered = records.filter((record) => {
+      if (filter.channel && record.channel !== filter.channel) return false;
+      return actorCaps ? actorCaps.capabilities.canReadData(record.channel) : true;
+    });
     return filtered.slice(0, filter.limit ?? 50);
   }
 

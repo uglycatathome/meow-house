@@ -3,6 +3,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ensureBootstrapAdmin } from '../../../packages/core/src/auth/bootstrap.ts';
 import { createHouse, type House } from '../../../packages/core/src/house.ts';
+import { RunQuota } from '../../../packages/core/src/agents/quota.ts';
+import { CapabilitySet } from '../../../packages/core/src/permissions/capabilities.ts';
 import { makeTempRoot, seedFromExamples } from '../helpers.ts';
 import { writeAction, writeAgent } from '../agents/builders.ts';
 
@@ -243,6 +245,8 @@ describe('/api/internal', () => {
       runId: 'run-1',
       agentId: 'idle-cat',
       agentIo: { read: ['example-channel'], write: ['example-channel'] },
+      agentCapabilities: CapabilitySet.forData({ read: ['example-channel'], write: ['example-channel'] }),
+      quota: new RunQuota({ limits: { timeoutSec: 30, maxTokens: 0, maxOutputBytes: 8 * 1024 * 1024, maxMemoryBytes: 0 }, deadlineAt: Date.now() + 30_000 }),
       ai: { provider: 'example-openai-compatible', model: 'example-model', temperature: 0.3 },
       actions: [],
       currentIndex: null,

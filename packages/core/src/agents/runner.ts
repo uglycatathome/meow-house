@@ -6,6 +6,8 @@ import { newRunId } from '../lib/ids.js';
 import { readMd, writeMd } from '../lib/mdFile.js';
 import type { EventLog } from '../logs/logger.js';
 import type { HousePaths } from '../paths.js';
+import { CapabilitySet } from '../permissions/capabilities.js';
+import { quotaLimitsOf, RunQuota } from './quota.js';
 import { actionContextOf, type RunContext, type RunContextStore } from './runContext.js';
 import type { AgentStateStore } from './state.js';
 import type {
@@ -182,8 +184,6 @@ function countOf(value: unknown): number | null {
   return null;
 }
 
-const MAX_ACTION_OUTPUT = 8 * 1024 * 1024;
-
 /** 超时的哨兵值：用它区分「动作返回了 undefined」与「时间到了」。 */
 const DEADLINE = Symbol('deadline');
 
@@ -264,7 +264,15 @@ export class AgentRunner {
     this.transition(agent.id, 'working', { room: actions[0]?.room ?? 'living-room' });
     this.hub?.publish('agent.running', { agentId: agent.id, runId, trigger });
 
-    const deadline = this.now().getTime() + Math.max(agent.limits.timeoutSec, 1) * 1000;
+    // 四类配额：timeout（整班一个截止点）、tokens（AI 调用前判）、
+    // outputBytes（每步序列化后判）、memory（每步开始前粗判）。
+    // 数值来自 `agent.md` 的 limits，缺省保持老行为（token/内存不限，输出 8MB）。
+    const quota = new RunQuota({
+      limits: quotaLimitsOf(agent.limits),
+      deadlineAt: this.now().getTime() + Math.max(agent.limits.timeoutSec, 1) * 1000,
+      now: () => this.now().getTime(),
+    });
+    const deadline = quota.deadlineAt;
     const lines: string[] = [];
     const errors: string[] = [];
     const usage = zeroUsage();
@@ -275,6 +283,9 @@ export class AgentRunner {
       runId,
       agentId: agent.id,
       agentIo: agent.io,
+      // 猫这一层只有数据权限：ai / outbox 属于具体动作，猫自己不该凭空拥有
+      agentCapabilities: CapabilitySet.forData(agent.io),
+      quota,
       ai: agent.ai,
       actions: records,
       currentIndex: null,
@@ -338,6 +349,8 @@ export class AgentRunner {
 
       const handler = this.executor.resolve(action);
       try {
+        // 内存配额放在最前面：超了就别再起下一步，onError 决定整班走不走下去
+        quota.assertMemory();
         if (!handler) {
           throw new Error(
             action.promptPath
@@ -350,7 +363,7 @@ export class AgentRunner {
           timedOut = true;
           record.status = 'failed';
           record.finishedAt = this.now().toISOString();
-          record.error = `超时（>${agent.limits.timeoutSec}s）`;
+          record.error = quota.timeoutError().message;
           errors.push(`[action:${action.id}] ${record.error}`);
           lines.push(`[action:${action.id}] ${record.error}`);
           break;
@@ -358,7 +371,8 @@ export class AgentRunner {
 
         // 与老仓 runActions 一致：过一遍 JSON 既清掉 undefined/函数，也顺便挡住超大输出
         const serialized = JSON.stringify(output ?? null);
-        if (serialized.length > MAX_ACTION_OUTPUT) throw new Error('action 输出超过 8MB');
+        // 按 UTF-8 字节算，不是字符数：中文一步就能差三倍，RSS 抓回来的正是中文
+        quota.assertOutput(Buffer.byteLength(serialized, 'utf8'));
         const normalized = output === undefined ? undefined : JSON.parse(serialized);
 
         record.status = 'success';

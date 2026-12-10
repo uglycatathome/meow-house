@@ -103,15 +103,36 @@ npm run manifests:check   # 只校验（CI 与测试用，有漂移就非零退�
 - `net:` 只给真有 `fetch(` 的动作（目前只有 `rss-fetch`），给 `net:http://` 与
   `net:https://` 两个前缀——源地址在 config 里，清单不可能写死域名。
 
-### 现在的权限还只是声明，不是闸门
+### 权限已经是闸门了（P3）
 
-三处已知缺口，P3 收权限时一起补：
+判定只有一份实现（`packages/core/src/permissions/capabilities.ts`），
+**三处单点**各自在入口调用它：
 
-1. 内核仍按 `action.md` 的 io 校验，**不读** `plugin.json` 的 permissions；
-2. 权限词表里没有「看别的猫的源码 / 提变更」这类内部协作能力，`triage`、`diagnose`、
-   `patch` 靠的还是服务端角色闸（`doctor-cat` / `butler-cat`），清单显示 0 项权限；
-3. 动作在内核进程里跑，能直接 `import 'node:fs'` 与 `fetch()`。`net:` 声明只是把
-   意图写下来，拦不住任何东西 —— 这是当前最大的越权面，P3/P4 解决。
+| 闸门 | 管什么 | 拒绝时的行为 |
+| --- | --- | --- |
+| `DataService` | `data:read` / `data:write` | 抛 `PermissionError` → 内部路由 403 + `internal.denied` |
+| `AiService` | `ai:call` | **发请求之前**就拒（先判再花钱） |
+| `Outbox` | `outbox:read` / `outbox:write` / `outbox:deliver` | 同上，三档分开：能排队 ≠ 能替用户发信 |
+
+路由不再自己判一遍：同一件事判两次，迟早出现「路由放行、服务层拒绝」的分叉。
+
+**数据权限的源头是 `action.md` 的 io，不是清单里的 data 串**。清单里写的是
+`data:write:{{channelPrefix}}-invest` 这种模板——安装时给用户看「它会写那一族频道」，
+运行时只有参数填完才知道具体频道，拿模板去判只会全拒。其余能力（`ai:call` /
+`outbox:*` / `net:` / `secret:`）没有模板，直接读清单。
+
+没有 `plugin.json` 的目录（测试夹具、P2 前的老目录）按「内核信任」放行，可识别
+（`CapabilitySet.trusted`）。内置插件目录一律 `requireManifest`，第三方分发由安装器把关。
+
+### 还没有的三件事（别当成已经有）
+
+1. **`net:` 拦不住任何东西**：动作在内核进程里跑，能直接 `fetch()`。
+   声明只是把意图记下来——真正的拦截要等 P4 把插件放进子进程（或在网络层加代理）。
+2. **权限词表里没有「看别的猫的源码 / 提变更」**：`triage`、`diagnose`、`patch`
+   靠的是服务端角色闸（`doctor-cat` / `butler-cat`），清单显示 0 项权限，
+   看着像无害插件——这是安装时最容易被误解的一处。
+3. **`memory` 配额是粗粒度熔断**：进程内运行时量的是整个内核的 RSS，
+   不是这只插件的用量。P4 换成子进程后才是按插件计量。
 
 ## 指纹锁：`plugins.lock.json`
 

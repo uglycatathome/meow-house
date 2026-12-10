@@ -185,6 +185,20 @@ export { isIgnoredPath, ReloadCoordinator } from './runtime/reload.js';
 export type { ReloadStatus } from './runtime/reload.js';
 
 export { actionContextOf, RunContextStore } from './agents/runContext.js';
+
+export {
+  actorOf,
+  assertAiCall,
+  assertDataRead,
+  assertDataWrite,
+  assertOutbox,
+  CapabilitySet,
+  PermissionError,
+} from './permissions/capabilities.js';
+export type { Actor, ActorInput, CapabilitySource } from './permissions/capabilities.js';
+
+export { DEFAULT_MAX_OUTPUT_BYTES, QuotaExceededError, quotaLimitsOf, RunQuota } from './agents/quota.js';
+export type { QuotaKind, QuotaLimits } from './agents/quota.js';
 export { ScriptActionExecutor, readActionSource } from './agents/executor.js';
 export type { ExecutorHost, ScriptExecutorOptions } from './agents/executor.js';
 export type { RunActionContext, RunContext } from './agents/runContext.js';

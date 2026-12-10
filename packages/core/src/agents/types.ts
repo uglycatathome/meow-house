@@ -9,6 +9,8 @@
  * 字段名一律照老仓（`agent.md`、`data/runs/*.md` 里就是这些），改名等于让老数据读不出来。
  */
 
+import type { CapabilitySet } from '../permissions/capabilities.js';
+
 /** 猫的状态（3D 小屋与 `/api/agents` 都按它画）。 */
 export type CatState =
   | 'idle'
@@ -110,6 +112,10 @@ export interface AgentMetaV3 {
     retries: number;
     maxConcurrent: number;
     misfire: 'skip' | 'run_once';
+    /** 四类配额中可选的三项；缺省表示沿用默认（token 不限 / 输出 8MB / 内存不限）。 */
+    maxTokens?: number;
+    maxOutputBytes?: number;
+    maxMemoryBytes?: number;
   };
   ai: { provider: string; model: string; temperature: number };
   io: { read: string[]; write: string[] };
@@ -133,6 +139,11 @@ export interface ResolvedAction {
   room: RoomId;
   params: Record<string, unknown>;
   io: { read: string[]; write: string[] };
+  /**
+   * 本次动作的权限（数据按已展开的 io，其余按清单）。
+   * 运行器把它带进 `RunContext`，内部路由与服务层都只认这一份。
+   */
+  capabilities: CapabilitySet;
   ai: { provider: string; model: string; temperature: number; maxTokens?: number };
   onError: ActionOnError;
   scriptPath: string | null;

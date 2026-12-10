@@ -3,6 +3,7 @@ import { access, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { readMd } from '../lib/mdFile.js';
 import { classifyDir, hasDefinition, readPluginManifest } from '../plugins/manifests.js';
+import { CapabilitySet } from '../permissions/capabilities.js';
 import { actionSchema } from './schema.js';
 import type { ActionMeta, AgentMetaV3, ResolvedAction } from './types.js';
 
@@ -33,12 +34,21 @@ export interface ActionLibraryOptions {
 export class ActionLibrary {
   private readonly actions = new Map<string, ActionMeta>();
   private readonly errors = new Map<string, string>();
+  /**
+   * 清单里的权限串（id → permissions）。
+   *
+   * 单独存一张表而不是塞进 `ActionMeta`：`ActionMeta` 是 `action.md` 的形状，
+   * 混进清单字段会让「读 action.md 就知道能干什么」这件事变得不成立。
+   * 没有清单的动作**不在这张表里**——`CapabilitySet.from` 见到 undefined 就按可信处理。
+   */
+  private readonly manifestPermissions = new Map<string, string[]>();
 
   constructor(private readonly opts: ActionLibraryOptions) {}
 
   async load(): Promise<void> {
     this.actions.clear();
     this.errors.clear();
+    this.manifestPermissions.clear();
     let entries: import('node:fs').Dirent[] = [];
     try {
       entries = await readdir(this.opts.actionsDir, { withFileTypes: true });
@@ -66,6 +76,7 @@ export class ActionLibrary {
         }
         await this.assertFiles(meta);
         this.actions.set(meta.id, meta);
+        if (manifestRead.manifest) this.manifestPermissions.set(meta.id, manifestRead.manifest.permissions);
       } catch (error) {
         this.errors.set(entry.name, error instanceof Error ? error.message : String(error));
       }
@@ -128,6 +139,13 @@ export class ActionLibrary {
       }
     }
 
+    // 数据权限用展开后的 io；ai/net/outbox 用清单（清单里的 data 串是模板，运行时不可用，
+    // 见 permissions/capabilities.ts 的说明）
+    const capabilities = CapabilitySet.from({
+      io,
+      permissions: this.manifestPermissions.get(meta.id),
+    });
+
     const provider = instance.ai?.provider ?? agent.ai.provider;
     if (!this.opts.providerExists(provider)) {
       throw new Error(`action ${meta.id} 的 provider 不存在: ${provider}`);
@@ -169,6 +187,7 @@ export class ActionLibrary {
       room: meta.room,
       params,
       io,
+      capabilities,
       ai,
       onError: meta.onError,
       scriptPath,

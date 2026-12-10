@@ -7,7 +7,9 @@
   "description": "邮差 · 暹罗",
   "breed": "siamese",
   "permissions": [
-    "data:read:invest-weekly"
+    "data:read:invest-weekly",
+    "outbox:write",
+    "outbox:deliver"
   ],
   "entry": "agent.md"
 }

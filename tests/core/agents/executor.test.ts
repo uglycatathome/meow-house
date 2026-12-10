@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { CapabilitySet } from '../../../packages/core/src/permissions/capabilities.ts';
 import { ScriptActionExecutor } from '../../../packages/core/src/agents/executor.ts';
 import type { ActionRunHooks } from '../../../packages/core/src/agents/runner.ts';
 import type { ResolvedAction } from '../../../packages/core/src/agents/types.ts';
@@ -33,6 +34,8 @@ function actionOf(scriptPath: string | null, promptPath: string | null = null): 
     room: 'news-house',
     params: { channel: 'news-feed' },
     io: { read: ['news-feed'], write: ['news-raw'] },
+    // 执行器本身不判权限（那是 DataService / 内部路由的事），这份夹具给「不受管」即可
+    capabilities: CapabilitySet.unrestricted(),
     ai: { provider: 'fake', model: 'fake', temperature: 0 },
     onError: 'stop',
     scriptPath,

@@ -1,4 +1,6 @@
 import type { IoPermission } from '../data/dataService.js';
+import type { CapabilitySet } from '../permissions/capabilities.js';
+import type { RunQuota } from './quota.js';
 import type { CatState, ResolvedAction, RoomId, RunUsage, TriggerType } from './types.js';
 
 /** 运行中的单个 action（比 `ActionRunState` 多带参数与路径，内部接口要用）。 */
@@ -9,6 +11,8 @@ export interface RunActionContext {
   room: RoomId;
   params: Record<string, unknown>;
   io: IoPermission;
+  /** 这个动作的权限：数据按 io（已展开），ai/net/outbox 按清单。 */
+  capabilities: CapabilitySet;
   ai: { provider: string; model: string; temperature: number; maxTokens?: number };
   onError: 'stop' | 'continue';
   promptPath: string | null;
@@ -26,6 +30,10 @@ export interface RunContext {
   runId: string;
   agentId: string;
   agentIo: IoPermission;
+  /** 猫这一层的权限（没有清单的猫 = 内核信任）。动作缺省时内部路由回退到它。 */
+  agentCapabilities: CapabilitySet;
+  /** 本次运行的四类配额；内部 AI 路由在发请求前用它判 token 预算。 */
+  quota: RunQuota;
   ai: { provider: string; model: string; temperature: number };
   actions: RunActionContext[];
   currentIndex: number | null;
@@ -47,6 +55,7 @@ export function actionContextOf(action: ResolvedAction): RunActionContext {
     room: action.room,
     params: action.params,
     io: action.io,
+    capabilities: action.capabilities,
     ai: action.ai,
     onError: action.onError,
     promptPath: action.promptPath,
@@ -78,6 +87,21 @@ export class RunContextStore {
 
   resolve(token: string): RunContext | undefined {
     return token ? this.contexts.get(token) : undefined;
+  }
+
+  /**
+   * 当前这一步的 actor（服务层要的「谁在做事」）。
+   * 没有正在执行的动作时回退到猫那一层：内部路由在动作之间被调用（极少）也不至于失权。
+   */
+  actor(token: string): { agentId: string; capabilities: CapabilitySet } | undefined {
+    const ctx = this.contexts.get(token);
+    if (!ctx) return undefined;
+    const action = ctx.currentIndex === null ? undefined : ctx.actions[ctx.currentIndex];
+    return { agentId: ctx.agentId, capabilities: action?.capabilities ?? ctx.agentCapabilities };
+  }
+
+  quotaOf(token: string): RunQuota | undefined {
+    return this.contexts.get(token)?.quota;
   }
 
   current(token: string): RunActionContext | undefined {

@@ -1,5 +1,6 @@
 import type { ConfigStore } from '../config/configStore.js';
 import type { EventLog } from '../logs/logger.js';
+import { actorOf, assertAiCall, type Actor, type ActorInput } from '../permissions/capabilities.js';
 import { AiUsageLedger } from './usage.js';
 
 /**
@@ -106,7 +107,12 @@ export class AiService {
     }
   }
 
-  async chat(input: ChatInput): Promise<ChatResult> {
+  /**
+   * 调模型。`actor` 传了就要求 `ai:call`：**插件不能自己决定要不要花钱**，
+   * 这条闸门和预算闸是两件事（一个是「允不允许」，一个是「还花不花得起」）。
+   */
+  async chat(input: ChatInput, actor?: ActorInput | Actor): Promise<ChatResult> {
+    if (actor) assertAiCall(actorOf(actor));
     const provider = this.config.resolveProvider(input.providerId);
     const model = input.model ?? provider.default_model;
 

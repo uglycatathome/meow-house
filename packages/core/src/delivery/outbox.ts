@@ -1,6 +1,7 @@
 import { readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { EventLog } from '../logs/logger.js';
+import { actorOf, assertOutbox, type Actor, type ActorInput } from '../permissions/capabilities.js';
 import { readMd, writeMd } from '../lib/mdFile.js';
 import type { HousePaths } from '../paths.js';
 
@@ -77,7 +78,14 @@ export class OutboxService {
     this.logs = opts.logs;
   }
 
-  async enqueue(input: OutboxInput): Promise<boolean> {
+  /**
+   * 入队。`actor` 传了就要求 `outbox:write`；内核自己（健康日报、清理）不传。
+   *
+   * 为什么不放在内部路由判：路由只是入口之一（看门狗、健康报告也入队），
+   * 判在服务层才覆盖得住。
+   */
+  async enqueue(input: OutboxInput, actor?: ActorInput | Actor): Promise<boolean> {
+    if (actor) assertOutbox(actorOf(actor), 'write', input.id);
     const outboxFile = this.outboxFile(input.id);
     const sentFile = this.sentFile(input.id);
     if ((await exists(outboxFile)) || (await exists(sentFile))) return false;
@@ -109,7 +117,8 @@ export class OutboxService {
    * 同一封（同一 id）还在排队时，用新内容替换掉旧的；已经发出去的不动。
    * 周报要用：周一排进队列的是上一期，周五出了新一版，周六该发新那版。
    */
-  async replacePending(input: OutboxInput): Promise<'created' | 'replaced' | 'skipped'> {
+  async replacePending(input: OutboxInput, actor?: ActorInput | Actor): Promise<'created' | 'replaced' | 'skipped'> {
+    if (actor) assertOutbox(actorOf(actor), 'write', input.id);
     const outboxFile = this.outboxFile(input.id);
     const sentFile = this.sentFile(input.id);
     if (await exists(sentFile)) return 'skipped';
@@ -253,7 +262,8 @@ export class OutboxService {
   }
 
   /** 按 id 读一封：先看还在排队的，再看已发出的；都没有返回 null。 */
-  async get(id: string): Promise<OutboxBatch | null> {
+  async get(id: string, actor?: ActorInput | Actor): Promise<OutboxBatch | null> {
+    if (actor) assertOutbox(actorOf(actor), 'read', id);
     for (const file of [this.outboxFile(id), this.sentFile(id)]) {
       try {
         return parseBatch(await readMd(file), file);
@@ -269,7 +279,11 @@ export class OutboxService {
    * 周报周六 04:00 入队、10:00 才发，靠的就是这个过滤。
    * dueOnly=false 供按 id 定位批次时用（那时不该关心时间）。
    */
-  async pending(opts: { dueOnly?: boolean; now?: Date } = {}): Promise<OutboxBatch[]> {
+  async pending(
+    opts: { dueOnly?: boolean; now?: Date } = {},
+    actor?: ActorInput | Actor,
+  ): Promise<OutboxBatch[]> {
+    if (actor) assertOutbox(actorOf(actor), 'read', 'pending');
     const dueOnly = opts.dueOnly ?? true;
     const now = (opts.now ?? new Date()).getTime();
     const files = await collectMarkdown(this.outboxDir());
@@ -287,7 +301,10 @@ export class OutboxService {
     return batches;
   }
 
-  async deliver(id: string, opts: DeliverOptions): Promise<void> {
+  async deliver(id: string, opts: DeliverOptions, actor?: ActorInput | Actor): Promise<void> {
+    // `deliver` 是唯一真的会发出去的动作（SMTP / webhook）。单独一项权限，
+    // 免得「能写队列」自动等于「能替用户发信」。
+    if (actor) assertOutbox(actorOf(actor), 'deliver', id);
     const outboxFile = this.outboxFile(id);
     const batch = parseBatch(await readMd(outboxFile), outboxFile);
     const attempts = batch.attempts + 1;

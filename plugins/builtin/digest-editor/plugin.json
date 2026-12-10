@@ -13,7 +13,9 @@
     "data:read:news-career",
     "data:read:news-topic",
     "data:read:news-life",
-    "ai:call"
+    "ai:call",
+    "outbox:write",
+    "outbox:read"
   ],
   "entry": "agent.md"
 }

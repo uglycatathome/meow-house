@@ -23,6 +23,7 @@ import type { EventLog } from '../logs/logger.js';
 import { localDate, type LogStore } from '../logs/store.js';
 import type { HousePaths } from '../paths.js';
 import type { SseHub } from '../sse/hub.js';
+import { PermissionError, type Actor } from '../permissions/capabilities.js';
 
 const writeSchema = z.object({
   zone: z.enum(['inbox', 'channels']),
@@ -54,7 +55,8 @@ const stateSchema = z.object({
 const logSchema = z.object({ message: z.string() });
 
 const listSchema = z.object({
-  channel: z.string().min(1),
+  // 不给 channel = 「我能读的都给我」：按权限过滤，而不是要求调用方逐个频道问
+  channel: z.string().min(1).optional(),
   zone: z.enum(['inbox', 'channels']).default('inbox'),
   limit: z.coerce.number().int().positive().default(50),
 });
@@ -145,6 +147,17 @@ function readToken(req: FastifyRequest): string {
     if (typeof header === 'string' && header) return header;
   }
   return '';
+}
+
+/**
+ * 这次调用的 actor（「谁在做事」）。
+ *
+ * 运行器已经把 token → 权限表备好了；万一是动作之间（currentIndex 为 null）被调用，
+ * 回退到猫那一层。**永远回退到受限身份**，绝不因为「拿不到动作」就放行。
+ */
+function actorOf(req: FastifyRequest, deps: InternalRouteDeps): Actor {
+  const ctx = contextOf(req, deps);
+  return deps.runCtx.actor(tokenOf(req)) ?? { agentId: ctx.agentId, capabilities: ctx.agentCapabilities };
 }
 
 function contextOf(req: FastifyRequest, deps: InternalRouteDeps): RunContext {
@@ -300,18 +313,13 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
   app.post('/api/internal/data', async (req: FastifyRequest, reply: FastifyReply) => {
     const body = writeSchema.parse(req.body);
     const ctx = contextOf(req, deps);
-    const action = deps.runCtx.current(tokenOf(req));
-    const io = action?.io ?? ctx.agentIo;
-
-    // 两步校验：这里先判一次是为了给出「哪个频道不许写」的明确 403；
-    // DataService 内部还会再判一次（那是最后一道闸，不能只靠路由）
-    if (!io.write.includes(body.channel) && !io.write.includes('*')) {
-      return reply.code(403).send({ error: 'forbidden' });
-    }
+    // 权限只判在 DataService 里（单点）。路由这里不再预判——
+    // 同一件事判两次，迟早会出现「路由放行、服务层拒绝」或反过来的分叉。
+    const actor = actorOf(req, deps);
 
     try {
       const record = await deps.data.write(
-        { agentId: ctx.agentId, io },
+        actor,
         { ...body, status: body.zone === 'inbox' ? 'raw' : 'ready' },
       );
       deps.hub.publish('data.created', {
@@ -327,6 +335,9 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
       );
       return { record };
     } catch (error) {
+      if (error instanceof PermissionError) {
+        return reply.code(403).send({ error: 'forbidden', capability: error.capability, message: error.message });
+      }
       if (error instanceof DataError) {
         const status = error.code === 'forbidden' ? 403 : error.code === 'duplicate' ? 409 : 400;
         return reply.code(status).send({ error: error.code, message: error.message });
@@ -337,15 +348,19 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
 
   app.get('/api/internal/data', async (req: FastifyRequest, reply: FastifyReply) => {
     const query = listSchema.parse(req.query);
-    const ctx = contextOf(req, deps);
-    const action = deps.runCtx.current(tokenOf(req));
-    const io = action?.io ?? ctx.agentIo;
-
-    if (!io.read.includes(query.channel) && !io.read.includes('*')) {
-      return reply.code(403).send({ error: 'forbidden' });
+    try {
+      return {
+        records: await deps.data.list(
+          { zone: query.zone, channel: query.channel, limit: query.limit },
+          actorOf(req, deps),
+        ),
+      };
+    } catch (error) {
+      if (error instanceof PermissionError) {
+        return reply.code(403).send({ error: 'forbidden', capability: error.capability, message: error.message });
+      }
+      throw error;
     }
-
-    return { records: await deps.data.list({ zone: query.zone, channel: query.channel, limit: query.limit }) };
   });
 
   app.post('/api/internal/ai', async (req: FastifyRequest) => {
@@ -353,6 +368,8 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
     const ctx = contextOf(req, deps);
     const action = deps.runCtx.current(tokenOf(req));
     const ai = action?.ai ?? ctx.ai;
+    // 配额先判再发请求：超了就不该花出去，而不是先花再报错
+    deps.runCtx.quotaOf(tokenOf(req))?.assertTokens(ctx.usage);
     // 猫自己的 prompt.md 作为「身份说明」拼在最前面：它比动作提示词更能定住语气
     const purpose = await readCapped(path.join(deps.agentsDir, ctx.agentId, 'prompt.md'), 8192);
     const messages = purpose ? withPurpose(body.messages, purpose) : body.messages;
@@ -364,7 +381,7 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
         temperature: body.temperature ?? ai.temperature,
         messages,
         maxTokens: body.maxTokens ?? action?.ai.maxTokens,
-      });
+      }, actorOf(req, deps));
     } catch (error) {
       deps.logs?.record(
         'ai.error',
@@ -660,12 +677,13 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
   app.get('/api/internal/sources', async (req: FastifyRequest, reply: FastifyReply) => {
     const query = sourcesQuerySchema.parse(req.query);
     const ctx = contextOf(req, deps);
-    const action = deps.runCtx.current(tokenOf(req));
-    const io = action?.io ?? ctx.agentIo;
-    const channels = query.channel ? [query.channel] : io.read;
-    if (query.channel && !io.read.includes(query.channel) && !io.read.includes('*')) {
+    void ctx;
+    const actor = actorOf(req, deps);
+    // 源列表按频道给：能读哪些频道，就能看见哪些频道的源。
+    if (query.channel && !actor.capabilities.canReadData(query.channel)) {
       return reply.code(403).send({ error: 'forbidden' });
     }
+    const channels = query.channel ? [query.channel] : actor.capabilities.readScope();
     const ids = query.ids ? query.ids.split(',').filter(Boolean) : undefined;
     return {
       sources: deps.config
@@ -699,9 +717,8 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
   });
 
   app.get('/api/internal/subscriptions', async (req: FastifyRequest) => {
-    const ctx = contextOf(req, deps);
-    // io.read 为空 = 这只猫根本没配订阅相关权限，别把订阅者名单泄给它
-    if (!ctx.agentIo.read.includes('*') && ctx.agentIo.read.length === 0) {
+    // 一个频道都读不到 = 没配订阅相关权限，别把订阅者名单泄给它
+    if (actorOf(req, deps).capabilities.readScope().length === 0) {
       return { subscriptions: [] };
     }
     return { subscriptions: deps.config.getSubscriptions().filter((sub) => sub.enabled) };
@@ -732,18 +749,19 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
         replace: z.boolean().optional(),
       })
       .parse(req.body);
+    const actor = actorOf(req, deps);
     if (replace) {
-      const outcome = await deps.outbox.replacePending(input);
+      const outcome = await deps.outbox.replacePending(input, actor);
       return { created: outcome === 'created', replaced: outcome === 'replaced' };
     }
-    const created = await deps.outbox.enqueue(input);
+    const created = await deps.outbox.enqueue(input, actor);
     return { created };
   });
 
   app.get('/api/internal/outbox', async (req: FastifyRequest) => {
     // due=0 时连「还没到计划时间」的一起返回，供手动/调试补发
     const dueOnly = (req.query as { due?: string }).due !== '0';
-    return { batches: await deps.outbox.pending({ dueOnly }) };
+    return { batches: await deps.outbox.pending({ dueOnly }, actorOf(req, deps)) };
   });
 
   /** 日报送达时刻：subs-enqueue 取它算 deliverAt，与调度器读的是同一份配置。 */
@@ -755,15 +773,16 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
   // 按 id 读一封（排队中或已发出都算）：主编猫靠它判断「今天这封是不是空的」
   app.get('/api/internal/outbox/:id', async (req: FastifyRequest, reply: FastifyReply) => {
     const { id } = req.params as { id: string };
-    const batch = await deps.outbox.get(id);
+    const batch = await deps.outbox.get(id, actorOf(req, deps));
     if (!batch) return reply.code(404).send({ error: 'not-found' });
     return { batch };
   });
 
   app.post('/api/internal/outbox/:id/deliver', async (req: FastifyRequest, reply: FastifyReply) => {
     const { id } = req.params as { id: string };
+    const actor = actorOf(req, deps);
     // 指定 id 投递时不看计划时间：运维要能强制补发一封
-    const batch = (await deps.outbox.pending({ dueOnly: false })).find((item) => item.id === id);
+    const batch = (await deps.outbox.pending({ dueOnly: false }, actor)).find((item) => item.id === id);
     if (!batch) return reply.code(404).send({ error: 'not-found' });
     try {
       await deps.outbox.deliver(id, {
@@ -775,7 +794,7 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
             markdown: target.markdown,
           });
         },
-      });
+      }, actor);
       return { ok: true };
     } catch (error) {
       return reply.code(502).send({ error: error instanceof Error ? error.message : String(error) });
