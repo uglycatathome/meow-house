@@ -1,0 +1,12 @@
+{
+  "id": "weekly-enqueue",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "周报入队",
+  "description": "把投资猫最新一期周报排进订阅者的信箱，按 site.md 的 delivery.weekly 送达",
+  "permissions": [
+    "data:read:invest-weekly"
+  ],
+  "entry": "main.ts"
+}

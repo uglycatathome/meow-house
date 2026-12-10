@@ -1,0 +1,10 @@
+{
+  "id": "propose",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "提交提案",
+  "description": "把会诊结论逐条提交为待审提案",
+  "permissions": [],
+  "entry": "main.ts"
+}

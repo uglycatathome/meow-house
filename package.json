@@ -22,9 +22,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p admin/tsconfig.json",
     "test": "vitest run",
     "smoke:p1": "tsx scripts/p1-smoke.ts",
+    "manifests": "tsx scripts/plugin-manifests.ts",
+    "manifests:check": "tsx scripts/plugin-manifests.ts --check",
     "boundary": "node scripts/boundary-check.mjs",
     "boundary:selftest": "node scripts/boundary-selftest.mjs",
-    "check": "npm run boundary && npm run typecheck"
+    "check": "npm run boundary && npm run typecheck && npm run manifests:check"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

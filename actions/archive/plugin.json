@@ -1,0 +1,17 @@
+{
+  "id": "archive",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "分类归档",
+  "description": "按分类写入数据屋频道",
+  "permissions": [
+    "data:write:{{channelPrefix}}-invest",
+    "data:write:{{channelPrefix}}-startup",
+    "data:write:{{channelPrefix}}-side",
+    "data:write:{{channelPrefix}}-career",
+    "data:write:{{channelPrefix}}-topic",
+    "data:write:{{channelPrefix}}-life"
+  ],
+  "entry": "main.ts"
+}

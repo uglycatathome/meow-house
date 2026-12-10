@@ -1,0 +1,10 @@
+{
+  "id": "triage",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "急诊分诊",
+  "description": "读取病猫最近运行记录，整理诊断输入",
+  "permissions": [],
+  "entry": "main.ts"
+}

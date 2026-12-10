@@ -1,0 +1,12 @@
+{
+  "id": "dedupe",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "去重",
+  "description": "初检合并同源副本，重复判定交由 AI 按序号裁决",
+  "permissions": [
+    "ai:call"
+  ],
+  "entry": "main.ts"
+}

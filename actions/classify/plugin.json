@@ -1,0 +1,12 @@
+{
+  "id": "classify",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "分类",
+  "description": "按投资/创业/副业/职业/选题/惠民六类打标",
+  "permissions": [
+    "ai:call"
+  ],
+  "entry": "main.ts"
+}

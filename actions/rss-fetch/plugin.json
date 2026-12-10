@@ -1,0 +1,15 @@
+{
+  "id": "rss-fetch",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "抓取 RSS",
+  "description": "按源抓取标题与链接，按新鲜度过滤；逐源统计进运行记录，标题+链接留痕到 news-raw",
+  "permissions": [
+    "data:read:{{sourceChannel}}",
+    "data:write:news-raw",
+    "net:http://",
+    "net:https://"
+  ],
+  "entry": "main.ts"
+}

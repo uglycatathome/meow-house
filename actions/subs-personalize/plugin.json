@@ -1,0 +1,12 @@
+{
+  "id": "subs-personalize",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "生成个性化建议",
+  "description": "逐订阅者调用一次 AI，精选 1 到 3 条并生成一句话建议",
+  "permissions": [
+    "ai:call"
+  ],
+  "entry": "main.ts"
+}

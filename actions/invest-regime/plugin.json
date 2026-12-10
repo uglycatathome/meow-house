@@ -1,0 +1,12 @@
+{
+  "id": "invest-regime",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "发布市场环境",
+  "description": "读取周频牛熊快照与日频位置温度，发布市场环境、温度值与热/正常/冷挡位；周五同日时发布完整周报",
+  "permissions": [
+    "data:write:{{channel}}"
+  ],
+  "entry": "main.ts"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "audit-scan",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "全屋巡检",
+  "description": "收集所有猫的配置与最近运行表现",
+  "permissions": [],
+  "entry": "main.ts"
+}

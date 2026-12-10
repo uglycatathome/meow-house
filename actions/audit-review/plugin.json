@@ -1,0 +1,12 @@
+{
+  "id": "audit-review",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "巡检会诊",
+  "description": "从巡检结果里挑出最值得优化的点并排序",
+  "permissions": [
+    "ai:call"
+  ],
+  "entry": "prompt.md"
+}

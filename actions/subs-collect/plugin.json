@@ -1,0 +1,17 @@
+{
+  "id": "subs-collect",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "收集订阅与素材",
+  "description": "拉取启用订阅与最近 24h 的六类成品，附已发日报明细供主编判定跨天重复（候选上限以订阅配置为准，未设置才用动作参数）",
+  "permissions": [
+    "data:read:news-invest",
+    "data:read:news-startup",
+    "data:read:news-side",
+    "data:read:news-career",
+    "data:read:news-topic",
+    "data:read:news-life"
+  ],
+  "entry": "main.ts"
+}
