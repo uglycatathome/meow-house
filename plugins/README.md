@@ -25,14 +25,21 @@
 ## 目录形状
 
 ```
-plugins/builtin/tabby/
-├─ package.json        # "meow" 字段或独立 plugin.json 声明清单
-├─ src/index.ts        # entry
-├─ fixtures/           # 固定输入 → 快照输出，改插件只跑自己的
-│  ├─ case-1/input.json
-│  └─ case-1/expected.json
-└─ dist/panel.html     # 仅 panel 类
+plugins/builtin/
+├─ tabby/              # 一只猫（kind: agent）
+│  ├─ plugin.json
+│  ├─ agent.md         # 运行行为：triggers / limits / io / actions
+│  └─ prompt.md
+├─ rss-fetch/          # 一个动作（kind: action）
+│  ├─ plugin.json
+│  ├─ action.md        # 运行行为：room / params / io / ai / script / prompt
+│  └─ main.ts
+└─ panels/…            # panel 类后续同层加入
 ```
+
+**平铺，不按 kind 分子目录**：动作与猫住在同一个父目录，靠清单的 `kind` 区分。
+加载器会跳过不是自己那一类的目录（有清单看 `kind`，没清单看有没有 `action.md`/`agent.md`），
+所以「把猫和动作分开扫」不会互相报错。
 
 ## 清单示例
 
@@ -44,7 +51,6 @@ plugins/builtin/tabby/
   "version": "0.1.0",
   "name": "虎斑猫",
   "breed": "tabby",
-  "cron": "0 30 7 * * *",
   "permissions": ["data:read:news-*", "data:write:digest", "ai:call", "net:https://api.example.com"]
 }
 ```
@@ -52,12 +58,16 @@ plugins/builtin/tabby/
 清单校验用 `@meow-house/sdk` 的 `validateManifest`，内核侧调用的是同一个函数——
 作者本地通过即可认为内核也通过。
 
-## 动作插件的清单是**派生**出来的
+**`cron` 可选，触发器以 `agent.md` 为准**：一只猫的班次可能是复数（内置的记者猫三个
+cron + 手动），也可能一个固定 cron 都没有（邮差的班次由 `site.md` 的投递时刻生成）。
+单值字段表达不了这两种情况，所以内置猫的清单里不写它。
 
-`actions/<id>/plugin.json` 不许手写，跑生成器：
+## 清单是**派生**出来的
+
+`plugins/builtin/<id>/plugin.json` 不许手写，跑生成器：
 
 ```bash
-npm run manifests         # 从 action.md 重新生成 18 份 plugin.json
+npm run manifests         # 从 action.md / agent.md 重新生成 24 份 plugin.json
 npm run manifests:check   # 只校验（CI 与测试用，有漂移就非零退出）
 ```
 
@@ -65,12 +75,23 @@ npm run manifests:check   # 只校验（CI 与测试用，有漂移就非零退�
 
 | 文件 | 管什么 | 谁在读 |
 | --- | --- | --- |
-| `plugin.json` | 身份（id/kind/apiVersion/version/name）+ 入口 + 能力声明 | 安装器、`plugins.lock.json`、第三方分发 |
-| `action.md` | 运行行为：room / params / io / ai / onError / script / prompt | 内核解析动作（P2 未改动这条路径） |
+| `plugin.json` | 身份（id/kind/apiVersion/version/name/breed）+ 入口 + 能力声明 | 安装器、`plugins.lock.json`、第三方分发 |
+| `action.md` / `agent.md` | 运行行为：room / params / io / ai / triggers / script / prompt | 内核解析动作与猫（P2 未改动这条路径） |
 
 理由很直白：清单是「安装时给用户看的授权清单」，它说谎比没有更糟。参数、频道、
 提示词都只写在 `action.md` 里，清单再由它推出来，两边就不可能对不上——
 `tests/plugin/manifests.test.ts` 逐字比对磁盘上的清单与派生结果，改动作忘了跑生成器就红。
+
+### 猫的清单：品种 + 组合出来的能力
+
+- `breed` 由 `agent.md` 的中文品种映射成 slug（`狸花→tabby`、`英短→british-shorthair`、
+  `暹罗→siamese`、`布偶→ragdoll`、`缅因→maine-coon`、`伯曼→birman`）。**没登记的品种直接报错**，
+  不允许「顺手加一个」——slug 一旦发出去就是第三方插件的唯一键。
+- `permissions` = 自己的 io + 它引用的每个动作的 permissions 并集。猫跑起来就是替这些动作
+  申请能力，只写自己的 io 会漏掉 `ai:call` 与 `net:`，安装时看到的授权清单就成了半张。
+- 品种唯一性由名册在加载期检查：同一个 slug 装第二只，后来者被拒并记
+  「品种 tabby 已被 xxx 占用」。**只对声明了 `breed` 的插件生效**——老目录里的
+  中文品种只是展示名，拿它当键会把「两只猫都写着短毛」误判成重复品种。
 
 ### 权限字符串怎么来的
 
@@ -92,6 +113,24 @@ npm run manifests:check   # 只校验（CI 与测试用，有漂移就非零退�
 3. 动作在内核进程里跑，能直接 `import 'node:fs'` 与 `fetch()`。`net:` 声明只是把
    意图写下来，拦不住任何东西 —— 这是当前最大的越权面，P3/P4 解决。
 
+## 指纹锁：`plugins.lock.json`
+
+```bash
+npm run lock          # 扫 plugins/builtin 生成指纹表（id/kind/version/entry/sha256）
+npm run lock:check    # 校验（CI、发版前；任何差异都非零退出）
+```
+
+哈希口径写死在内核里（`packages/core/src/plugins/lock.ts`）：文件名 + 内容，
+**CRLF 归一成 LF**，并跳过 `runs/`、`memory/`、`node_modules/`、`dist/` 这些运行期目录。
+不归一换行，Windows 工作区与 CI 检出就会是两个指纹，lock 永远对不上。
+
+启动时的处置分两类，别合并：
+
+| 情况 | 处置 | 理由 |
+| --- | --- | --- |
+| 插件目录被删 | error 日志 + 继续启动 | 卸载是合法动作；具体哪只猫起不来由名册逐只报错 |
+| 产物与 lock 不一致 / 冒出未登记插件 / lock 本身坏了 | **拒绝启动**（exit 1） | 这不是卸载，是被改过 |
+
 ## 分发
 
 - 官方内置：`@meow-house/plugin-<id>`，同仓 `plugins/builtin/`。
@@ -99,6 +138,6 @@ npm run manifests:check   # 只校验（CI 与测试用，有漂移就非零退�
 - 版本锁定在 `plugins.lock.json`（唯一真相），内核启动时校验 lock 与实际产物一致，
   不一致拒绝启动。
 
-> 当前处于 **P2**：动作插件已开始落地。18 个内置动作各自有了 `plugin.json`
-> （写在 `actions/<id>/` 里，随目录一起迁到 `plugins/builtin/` 是下一步），
-> `plugins.lock.json` 与品种唯一性校验还没做。
+> 当前处于 **P2**：18 个动作与 6 只猫已迁到 `plugins/builtin/`（平铺），
+> 清单由 `action.md`/`agent.md` 派生，`plugins.lock.json` 锁住指纹，品种唯一性在名册里校验。
+> **还没做**：插件安装/卸载流程、`panel` 与 `deliverer` 两类、权限真正拦截（P3）。

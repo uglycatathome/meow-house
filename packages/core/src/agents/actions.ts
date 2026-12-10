@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { access, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { readMd } from '../lib/mdFile.js';
+import { classifyDir, hasDefinition, readPluginManifest } from '../plugins/manifests.js';
 import { actionSchema } from './schema.js';
 import type { ActionMeta, AgentMetaV3, ResolvedAction } from './types.js';
 
@@ -15,6 +16,11 @@ export interface ActionLibraryOptions {
   channelExists: (id: string) => boolean;
   sourceExists: (id: string) => boolean;
   providerExists: (id: string) => boolean;
+  /**
+   * 是否强制每个目录都有 `plugin.json`。
+   * 仓库的 `plugins/builtin` 打开（P2 起插件必须有清单）；测试临时目录保持关闭。
+   */
+  requireManifest?: boolean;
 }
 
 /**
@@ -40,13 +46,24 @@ export class ActionLibrary {
       // 没有 actions 目录不是错误：空库也能跑（测试与最小安装都是这样）
       return;
     }
-    for (const entry of entries) {
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
       try {
+        const dir = path.join(this.opts.actionsDir, entry.name);
+        const manifestRead = await readPluginManifest(dir);
+        // 平铺目录里也有猫：kind 不是 action 就直接跳过，别当成坏动作记一笔
+        const classify = classifyDir(entry.name, manifestRead, 'action', {
+          requireManifest: this.opts.requireManifest ?? false,
+          hasDefinition: await hasDefinition(dir, 'action'),
+        });
+        if (classify.skip) continue;
         const meta = actionSchema.parse(
           (await readMd(path.join(this.opts.actionsDir, entry.name, 'action.md'))).data,
         ) as ActionMeta;
         if (meta.id !== entry.name) throw new Error(`action id 与目录名不一致: ${meta.id}`);
+        if (manifestRead.manifest && manifestRead.manifest.id !== meta.id) {
+          throw new Error(`plugin.json 的 id 是 ${manifestRead.manifest.id}，action.md 里是 ${meta.id}`);
+        }
         await this.assertFiles(meta);
         this.actions.set(meta.id, meta);
       } catch (error) {

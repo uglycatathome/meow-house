@@ -1,0 +1,30 @@
+{
+  "id": "news-editor",
+  "kind": "agent",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "狸花",
+  "description": "记者 · 狸花",
+  "breed": "tabby",
+  "permissions": [
+    "data:read:news-feed",
+    "data:write:news-invest",
+    "data:write:news-startup",
+    "data:write:news-side",
+    "data:write:news-career",
+    "data:write:news-topic",
+    "data:write:news-life",
+    "data:read:{{sourceChannel}}",
+    "data:write:news-raw",
+    "net:http://",
+    "net:https://",
+    "ai:call",
+    "data:write:{{channelPrefix}}-invest",
+    "data:write:{{channelPrefix}}-startup",
+    "data:write:{{channelPrefix}}-side",
+    "data:write:{{channelPrefix}}-career",
+    "data:write:{{channelPrefix}}-topic",
+    "data:write:{{channelPrefix}}-life"
+  ],
+  "entry": "agent.md"
+}

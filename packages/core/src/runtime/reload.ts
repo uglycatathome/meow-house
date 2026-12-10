@@ -70,7 +70,11 @@ export class ReloadCoordinator {
   start(): void {
     this.watch('config', this.opts.paths.config, () => this.reloadConfig());
     this.watch('actions', this.opts.actionsDir, () => this.reloadActions());
-    this.watch('agents', this.opts.agentsDir, () => this.reloadAgents());
+    // P2 起动作与猫平铺在同一个插件目录：此时再挂一个 watcher 会让每次保存
+    // 触发两条重载（动作先重载库、再重载名册；猫这条只重载名册），既重复又可能
+    // 让名册读到还没重载的旧库。只留动作那条，它内部已经把名册一起重载了。
+    const sameDir = path.resolve(this.opts.actionsDir) === path.resolve(this.opts.agentsDir);
+    if (!sameDir) this.watch('agents', this.opts.agentsDir, () => this.reloadAgents());
   }
 
   private watch(kind: 'config' | 'actions' | 'agents', dir: string, run: () => Promise<void>): void {

@@ -46,9 +46,20 @@ export interface HouseOptions {
   paths?: HousePaths;
   /** MEOW_SECRET：`*_enc` 密文的解密钥匙，只在内存里 */
   secret: string;
-  /** 猫与动作的定义目录。默认 `<root>/agents` 与 `<root>/actions`（老仓布局）。 */
+  /**
+   * 插件目录（P2 起平铺：动作与猫住在同一个父目录，靠 `plugin.json` 的 kind 区分）。
+   * 默认 `<root>/plugins/builtin`。
+   */
+  pluginsDir?: string;
+  /** 单独特化时用；默认都等于 {@link pluginsDir} */
   agentsDir?: string;
   actionsDir?: string;
+  /**
+   * 是否要求每个插件目录都有 `plugin.json`。
+   * 默认：用默认插件目录时为 true（内置插件必须有清单）；显式传了
+   * `agentsDir`/`actionsDir`（多半是测试的临时目录）时为 false。
+   */
+  requireManifest?: boolean;
   /**
    * 动作执行器。不传时用进程内的 {@link ScriptActionExecutor}（老格式 `main.ts`，
    * 经内部路由拿宿主能力）。传了就用传进来的——测试里常传一个只做空转的假执行器，
@@ -62,6 +73,8 @@ export interface HouseOptions {
 export interface House {
   app: FastifyInstance;
   paths: HousePaths;
+  /** 插件根目录（平铺）。`agentsDir`/`actionsDir` 默认都指它 */
+  pluginsDir: string;
   agentsDir: string;
   actionsDir: string;
   config: ConfigStore;
@@ -101,8 +114,11 @@ export interface House {
  */
 export async function createHouse(options: HouseOptions): Promise<House> {
   const paths = options.paths ?? resolveHousePaths();
-  const agentsDir = options.agentsDir ?? path.join(paths.root, 'agents');
-  const actionsDir = options.actionsDir ?? path.join(paths.root, 'actions');
+  const pluginsDir = options.pluginsDir ?? path.join(paths.root, 'plugins', 'builtin');
+  const usingDefaultDirs = options.agentsDir === undefined && options.actionsDir === undefined;
+  const agentsDir = options.agentsDir ?? pluginsDir;
+  const actionsDir = options.actionsDir ?? pluginsDir;
+  const requireManifest = options.requireManifest ?? usingDefaultDirs;
 
   const config = new ConfigStore({ paths, secret: options.secret });
   await config.loadAll();
@@ -120,11 +136,12 @@ export async function createHouse(options: HouseOptions): Promise<House> {
     channelExists: (id) => Boolean(config.getChannel(id)),
     sourceExists: (id) => config.getSourcesRaw().some((source) => source.id === id),
     providerExists: (id) => config.getProvidersRaw().some((provider) => provider.id === id),
+    requireManifest,
   });
   await library.load();
   const copy = new CopyService({ actionsDir, agentsDir });
 
-  const registry = new AgentRegistry({ agentsDir, library });
+  const registry = new AgentRegistry({ agentsDir, library, requireManifest });
   await registry.load();
 
   const state = new AgentStateStore();
@@ -271,6 +288,7 @@ export async function createHouse(options: HouseOptions): Promise<House> {
   return {
     app,
     paths,
+    pluginsDir,
     agentsDir,
     actionsDir,
     config,

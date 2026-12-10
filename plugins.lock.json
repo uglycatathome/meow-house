@@ -1,0 +1,174 @@
+{
+  "lockfileVersion": 1,
+  "apiVersion": 1,
+  "plugins": [
+    {
+      "id": "archive",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:9e892b34818682fc1eef6fdf4b29557bc4194e6be8decaf733c642526a2b623c"
+    },
+    {
+      "id": "audit-review",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "prompt.md",
+      "hash": "sha256:ad9bf5b2aad7c37002ae2aa9ab521de824b69d5e32260fc7301bf55ec098ea82"
+    },
+    {
+      "id": "audit-scan",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:691349471b38ff49b61a4eac70fdfaf200d532426f3d10ae0e977ee21b5f08e6"
+    },
+    {
+      "id": "butler-cat",
+      "kind": "agent",
+      "version": "0.1.0",
+      "entry": "agent.md",
+      "hash": "sha256:46205a64c6e302233242d7cb6b122cef9d0c037946e35072285b7e791cf2481a"
+    },
+    {
+      "id": "classify",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:af376bb349c2df07635fd672aaafd6fcc4e59a684e2c54663ddae7244ac10a44"
+    },
+    {
+      "id": "dedupe",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:44e2e6b82260b02af2972b309a59a3d62fa010614611fd6ef686f60294666871"
+    },
+    {
+      "id": "deliver-outbox",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:73b3df8db1c92c1af0cf1b7affd891af78e97bf2cc43410ad70bb521df85ab1c"
+    },
+    {
+      "id": "denoise",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:56165998b502255b6459269a3b7972627858b3bfffebcc0d6851f6876ad1b479"
+    },
+    {
+      "id": "diagnose",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "prompt.md",
+      "hash": "sha256:dec8d850009f94a696f94e775ecf3cd351798272000bb29dca81ba198e8a2223"
+    },
+    {
+      "id": "digest-editor",
+      "kind": "agent",
+      "version": "0.1.0",
+      "entry": "agent.md",
+      "hash": "sha256:a258dbb08880ffc29284f4fe8864703ec9d627e5e534fd68599a6b91ab5db511"
+    },
+    {
+      "id": "doctor-cat",
+      "kind": "agent",
+      "version": "0.1.0",
+      "entry": "agent.md",
+      "hash": "sha256:6c9d3c8af7b2e75fb7279e73589f914e28a1140d53cf57e96a94610a7ab980b0"
+    },
+    {
+      "id": "invest-cat",
+      "kind": "agent",
+      "version": "0.1.0",
+      "entry": "agent.md",
+      "hash": "sha256:67936e00cb547e0688200c5750c84797b34ae8778343e6077d056b8c8530bcdf"
+    },
+    {
+      "id": "invest-position",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:4c6d099636c58bc0e0399afda13152bb1d39f7d8668c994dfa21a054aa2b7ced"
+    },
+    {
+      "id": "invest-regime",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:9e53d6efa2990f3c01b4f03f3a9f3b25ef74ff1613619e2cc38bb575c5c9b8ae"
+    },
+    {
+      "id": "news-editor",
+      "kind": "agent",
+      "version": "0.1.0",
+      "entry": "agent.md",
+      "hash": "sha256:01cbb4537e8afa6ea810fcf6af3187ba5960785a2f825c2cbb627ea087a2dfc0"
+    },
+    {
+      "id": "patch",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:24ca2594eaa8c9b8199a9a983780ebda80b16ff2c6c35c8772f746cc2db929bb"
+    },
+    {
+      "id": "postcat",
+      "kind": "agent",
+      "version": "0.1.0",
+      "entry": "agent.md",
+      "hash": "sha256:320a99495fef24875eac7ef871c8fb7cb3fd602ddafaf369dfd61d6065e1b693"
+    },
+    {
+      "id": "propose",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:a9db8e24a531cc20bb81b6a7cb24ad7b1a56915c1183fdc61c70c80f9c471a53"
+    },
+    {
+      "id": "rss-fetch",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:7d134f3e6721b970aaf421ab78f22b6662ec4548831ef2284d8dace0e8170c2f"
+    },
+    {
+      "id": "subs-collect",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:6c09e796125adebdf6cfe1a25c3cc7a00cee884a43db813b63ea6c8359a9393c"
+    },
+    {
+      "id": "subs-enqueue",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:d852fb7e862de26835c0cd22e43885447a2606b451587bb6e6eb1e42aa521f9e"
+    },
+    {
+      "id": "subs-personalize",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:c52db0072a819f4a86a79ceed0949c7d7aeebf1430ae7eb8fb059fff154ec6fe"
+    },
+    {
+      "id": "triage",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:a85830d1f3799dbfbc406c7889152c0292727ef308facc63844c0cbf39ddf08f"
+    },
+    {
+      "id": "weekly-enqueue",
+      "kind": "action",
+      "version": "0.1.0",
+      "entry": "main.ts",
+      "hash": "sha256:2df3ae0712ca715296c42eaf03100d42fccdc32f0205707fa3f6304d3c0ed71c"
+    }
+  ]
+}

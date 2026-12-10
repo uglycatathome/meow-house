@@ -1,0 +1,19 @@
+{
+  "id": "digest-editor",
+  "kind": "agent",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "英短",
+  "description": "主编 · 英短",
+  "breed": "british-shorthair",
+  "permissions": [
+    "data:read:news-invest",
+    "data:read:news-startup",
+    "data:read:news-side",
+    "data:read:news-career",
+    "data:read:news-topic",
+    "data:read:news-life",
+    "ai:call"
+  ],
+  "entry": "agent.md"
+}

@@ -24,9 +24,11 @@
     "smoke:p1": "tsx scripts/p1-smoke.ts",
     "manifests": "tsx scripts/plugin-manifests.ts",
     "manifests:check": "tsx scripts/plugin-manifests.ts --check",
+    "lock": "tsx scripts/plugin-lock.ts",
+    "lock:check": "tsx scripts/plugin-lock.ts --check",
     "boundary": "node scripts/boundary-check.mjs",
     "boundary:selftest": "node scripts/boundary-selftest.mjs",
-    "check": "npm run boundary && npm run typecheck && npm run manifests:check"
+    "check": "npm run boundary && npm run typecheck && npm run manifests:check && npm run lock:check"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

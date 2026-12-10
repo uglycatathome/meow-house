@@ -3,6 +3,9 @@ import { runHousekeeping } from './data/housekeeping.js';
 import { DELIVERY_AGENT } from './delivery/cron.js';
 import { startDeliveryWatchdog } from './delivery/watchdog.js';
 import { createHouse } from './house.js';
+import { verifyLock } from './plugins/lock.js';
+import { resolveHousePaths } from './paths.js';
+import path from 'node:path';
 
 /**
  * 启动入口。
@@ -22,6 +25,26 @@ if (!SECRET) {
 }
 
 // 本地开发默认绑回环，避免误暴露到局域网（线上由 Caddy 反代）
+const paths = resolveHousePaths();
+
+/**
+ * 插件指纹核对。两类结果处置不同，别合并：
+ * - **产物被改 / 冒出未登记插件** → 拒绝启动。带着被改过的内核跑，比不跑更危险。
+ * - **插件目录被删** → 记 error 继续启动。卸载是用户的合法动作；真正会影响谁，
+ *   由名册在加载时逐只猫报「引用的 action 不存在」，这里只负责把事实喊出来。
+ */
+const lock = await verifyLock(path.join(paths.root, 'plugins', 'builtin'), path.join(paths.root, 'plugins.lock.json'));
+if (lock && lock.problems.length > 0) {
+  console.error('插件与 plugins.lock.json 不一致，拒绝启动：');
+  for (const line of lock.problems) console.error(`  - ${line}`);
+  console.error('如果确实改过插件，跑 `npm run lock` 重新生成并在评审里说明原因。');
+  process.exit(1);
+}
+if (lock && lock.missing.length > 0) {
+  console.error('以下插件不在 plugins/builtin 里（被卸载或没检出），相关猫会在名册里报错：');
+  for (const line of lock.missing) console.error(`  - ${line}`);
+}
+
 const house = await createHouse({ secret: SECRET });
 
 const bootstrap = await ensureBootstrapAdmin({ store: house.config, paths: house.paths });

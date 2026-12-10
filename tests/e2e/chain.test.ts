@@ -292,8 +292,7 @@ describe('端到端：抓取 → 归档 → 精选 → 入队', () => {
     const house = await createHouse({
       paths,
       secret: 'test-master',
-      agentsDir: path.join(repoRoot, 'agents'),
-      actionsDir: path.join(repoRoot, 'actions'),
+      pluginsDir: path.join(repoRoot, 'plugins', 'builtin'),
       logger: false,
     });
     opened.push(house);
@@ -323,7 +322,7 @@ describe('端到端：抓取 → 归档 → 精选 → 入队', () => {
       paths,
       secret: 'test-master',
       agentsDir,
-      actionsDir: path.join(repoRoot, 'actions'),
+      actionsDir: path.join(repoRoot, 'plugins', 'builtin'),
       logger: false,
     });
     opened.push(house);

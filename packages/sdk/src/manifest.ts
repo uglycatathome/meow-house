@@ -22,7 +22,13 @@ export interface PluginManifest {
    * 重复安装同一品种时加载器拒绝后装的那只，除非带 scope 前缀（@scope/tabby）。
    */
   breed?: string;
-  /** cron 表达式，仅 agent 使用 */
+  /**
+   * cron 表达式，仅 agent 使用，**可选**。
+   *
+   * 一只猫的触发器可以是复数（记者猫三个班次 + 手动），也可以一个固定 cron 都没有
+   * （邮差的班次由 `site.md` 的投递时刻生成）。单值字段表达不了这两种情况，
+   * 所以触发器以 `agent.md` 的 `triggers` 为准；这里只是给「单班次插件」的便捷声明。
+   */
   cron?: string;
   /** 声明的能力，安装时展示给用户。语法见 permissions.ts */
   permissions: string[];
@@ -95,8 +101,9 @@ export function validateManifest(input: unknown): ManifestResult {
         message: 'agent 必须声明品种 slug，如 tabby 或 @scope/tabby',
       });
     }
-    if (typeof raw.cron !== 'string' || raw.cron.trim().length === 0) {
-      issues.push({ field: 'cron', message: 'agent 必须声明 cron' });
+    // cron 可不写（见 PluginManifest.cron 的说明）；写了就得是个非空字符串
+    if (raw.cron !== undefined && (typeof raw.cron !== 'string' || raw.cron.trim().length === 0)) {
+      issues.push({ field: 'cron', message: 'cron 可选，但写了就必须是非空字符串' });
     }
   } else if (raw.breed !== undefined) {
     issues.push({ field: 'breed', message: '只有 kind=agent 可以声明品种' });

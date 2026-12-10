@@ -1,0 +1,15 @@
+{
+  "id": "invest-cat",
+  "kind": "agent",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "布偶",
+  "description": "投资分析师 · 布偶",
+  "breed": "ragdoll",
+  "permissions": [
+    "data:write:invest-weekly",
+    "data:write:invest-position",
+    "data:write:{{channel}}"
+  ],
+  "entry": "agent.md"
+}

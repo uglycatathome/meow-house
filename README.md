@@ -7,7 +7,8 @@
 猫和它们的技能都是插件，谁写的都行，插上就用，拔了不影响别人。
 
 > 状态：**P1（内核移植）完成**。抓取 → 归档 → 精选 → 入队整条链已在本地跑通，
-> 但插件协议尚未定稿，18 个动作与 6 只猫仍以「仓库内目录」形式存在（P2 才改成插件）。
+> 插件协议 `apiVersion: 1` 已落地：18 个动作与 6 只猫都住在 `plugins/builtin/`，
+> 清单由定义文件派生并有 `plugins.lock.json` 锁指纹（详见 `plugins/README.md`）。
 
 ## 仓库结构
 
@@ -16,7 +17,8 @@ packages/core      内核宿主（Fastify）：只读接口 + 静态站
 packages/sdk       插件唯一编程面：清单类型、权限、宿主客户端
 packages/testkit   假宿主、契约测试
 packages/cli       meow 命令行
-plugins/builtin    官方插件（与第三方同协议）
+plugins/builtin    官方插件（与第三方同协议）：18 个动作 + 6 只猫，平铺，靠清单 kind 区分
+plugins.lock.json  内置插件指纹表（产物被改则拒绝启动；缺插件则报错继续）
 web/               3D 门面
 admin/             控制台（React）
 config-example/    配置模板（真实 config/ 永不进仓）
@@ -36,6 +38,8 @@ npm run dev          # http://127.0.0.1:3000
 ```bash
 npm run boundary     # 私有路径 / 敏感串 / 可见性
 npm run typecheck
+npm run manifests:check   # plugin.json 是否与定义文件同步
+npm run lock:check        # 插件指纹是否与 plugins.lock.json 一致
 ```
 
 边界门禁是**红线**：`config/`、`data/`、`research/`、`.env`、`docs/HANDOFF.md` 只要出现在

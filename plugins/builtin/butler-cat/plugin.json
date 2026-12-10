@@ -1,0 +1,13 @@
+{
+  "id": "butler-cat",
+  "kind": "agent",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "缅因",
+  "description": "管家 · 缅因",
+  "breed": "maine-coon",
+  "permissions": [
+    "ai:call"
+  ],
+  "entry": "agent.md"
+}
