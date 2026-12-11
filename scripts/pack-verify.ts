@@ -45,10 +45,17 @@ async function capture(command: string, args: string[], cwd: string): Promise<st
 }
 
 async function main(): Promise<void> {
-  const work = path.join(repoRoot, '.tmp', `pack-verify-${process.pid}`);
+  const tmpRoot = path.join(repoRoot, '.tmp');
+  const work = path.join(tmpRoot, `pack-verify-${process.pid}`);
   const tarballs = path.join(work, 'tarballs');
   const consumer = path.join(work, 'consumer');
-  await rm(work, { recursive: true, force: true });
+  // 先清上一次中断留下的 pack-verify-*：每跑一次新建一个，不清就会在 .tmp 里越攒越多
+  // （本机攒下过三份 6MB 的 tarball，正是因为第一次跑挂了没走到 finally）。
+  for (const entry of await readdir(tmpRoot).catch(() => [] as string[])) {
+    if (entry.startsWith('pack-verify-')) {
+      await rm(path.join(tmpRoot, entry), { recursive: true, force: true });
+    }
+  }
   await mkdir(tarballs, { recursive: true });
   await mkdir(consumer, { recursive: true });
 
