@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { runPromptAction, withRunBinding, type RunBinding } from '../../../../sdk/src/index.js';
+import { runPromptAction, withRunBinding, type RunBinding } from '@meow-house/sdk';
 import { compileNetScope, installNetGuard } from './netGuard.js';
 import type { ChildToHost, HostToChild, StartSpec } from './protocol.js';
 

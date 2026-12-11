@@ -1,0 +1,23 @@
+{
+  "name": "meow-plugin-{{id}}",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "{{title}}：meow-house 插件模板",
+  "license": "Apache-2.0",
+  "keywords": ["meow-plugin"],
+  "files": ["plugin.json", "action.md", "main.ts", "fixtures"],
+  "meow": {
+    "apiVersion": 1,
+    "kind": "action"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@meow-house/sdk": "^0.1.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

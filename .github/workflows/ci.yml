@@ -65,3 +65,17 @@ jobs:
             exit 0
           fi
           npx vitest run tests/contract
+
+  # 发布形态：四个包必须真的能 pack 出来、装进干净目录还能 import。
+  # 这一道挡的是「exports 指回源码 / files 漏 dist」——那类错在仓库里全绿，用户装下去全挂。
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:packages
+      - run: npm run pack:verify

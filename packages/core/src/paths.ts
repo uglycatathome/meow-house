@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { resolvePluginLocation } from '@meow-house/sdk';
 
 /**
  * 房屋的目录约定。P0 只需要只读路径；P1 起 config/ 与 data/ 由 ConfigStore /
@@ -52,9 +52,11 @@ export function resolveHousePaths(root?: string): HousePaths {
  * 相对路径按房根解析：卷挂载点常写成 `./plugins` 这种形式。
  */
 export function resolvePluginsDir(paths: HousePaths, override?: string): string {
-  const raw = override ?? process.env.MEOW_PLUGINS_DIR;
-  if (!raw) return paths.plugins;
-  return path.isAbsolute(raw) ? raw : path.resolve(paths.root, raw);
+  return resolvePluginLocation({
+    root: paths.root,
+    defaultPluginsDir: paths.plugins,
+    pluginsDir: override,
+  }).pluginsDir;
 }
 
 /**
@@ -68,9 +70,11 @@ export function resolvePluginsDir(paths: HousePaths, override?: string): string 
  * 顺序：`MEOW_LOCK_FILE` 显式指定 > 插件目录旁边那份（存在才用） > 房根下的默认。
  */
 export function resolveLockFile(paths: HousePaths, pluginsDir: string): string {
-  const explicit = process.env.MEOW_LOCK_FILE;
-  if (explicit) return path.isAbsolute(explicit) ? explicit : path.resolve(paths.root, explicit);
-  const beside = path.join(path.dirname(pluginsDir), 'plugins.lock.json');
-  if (existsSync(beside)) return beside;
-  return path.join(paths.root, 'plugins.lock.json');
+  // 与 CLI 的 `meow plugin add` 共用同一份实现（`@meow-house/sdk` 的 locate.ts），
+  // 这里只固定「默认插件目录」这一项。
+  return resolvePluginLocation({
+    root: paths.root,
+    defaultPluginsDir: paths.plugins,
+    pluginsDir,
+  }).lockFile;
 }

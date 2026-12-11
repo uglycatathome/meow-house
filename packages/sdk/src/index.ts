@@ -5,6 +5,19 @@ export type {
   PluginKind,
   PluginManifest,
 } from './manifest.js';
+export { readManifestFile } from './manifestFile.js';
+export type { PluginManifestRead } from './manifestFile.js';
+export {
+  LOCKFILE_VERSION,
+  buildLock,
+  hashPluginDir,
+  readLock,
+  renderLock,
+  scanPlugins,
+  verifyLock,
+  writeLock,
+} from './lockfile.js';
+export type { LockCheck, LockedPlugin, PluginLock } from './lockfile.js';
 export { PermissionSet, parsePermission } from './permissions.js';
 export type { Permission, PermissionScope } from './permissions.js';
 export { createHostClient } from './client.js';
@@ -25,3 +38,5 @@ export { ctx, runPromptAction } from './ctx.js';
 export type { SdkRecord, SdkSource } from './ctx.js';
 export { currentBinding, withRunBinding } from './run.js';
 export type { HostCall, HostCallOptions, RunActionInfo, RunBinding } from './run.js';
+export { resolvePluginLocation } from './locate.js';
+export type { LocateOptions, PluginLocation } from './locate.js';

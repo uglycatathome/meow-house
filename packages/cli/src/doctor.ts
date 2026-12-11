@@ -1,0 +1,202 @@
+import { readdir, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { resolvePluginLocation, verifyLock } from '@meow-house/sdk';
+import { CliError } from './errors.js';
+
+/**
+ * `meow doctor`：给一座现有的小屋做体检。
+ *
+ * 只做**只读**检查：所有项都是「存在吗、一致吗、能不能启动」，不改任何文件。
+ * 之所以值得有：内核启动时只报 exit 1 + 一行原因，而「为什么起不来」往往是三件事
+ * 叠在一起（配置缺一份、插件被改过、lock 没重算）。体检把它们一次性摊开。
+ */
+
+export type CheckStatus = 'ok' | 'warn' | 'fail';
+
+export interface Check {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  detail: string;
+}
+
+export interface DoctorResult {
+  root: string;
+  ok: boolean;
+  checks: Check[];
+}
+
+/** 内核读的七份配置。缺哪份，哪块功能就静默不工作——所以逐份点名。 */
+const CONFIG_FILES = [
+  'channels.md',
+  'providers.md',
+  'site.md',
+  'sources.md',
+  'subscriptions.md',
+  'users.md',
+  'deliverers.md',
+];
+
+async function exists(target: string): Promise<boolean> {
+  return (await stat(target).catch(() => null)) !== null;
+}
+
+async function checkConfig(root: string): Promise<Check[]> {
+  const dir = path.join(root, 'config');
+  if (!(await exists(dir))) {
+    return [
+      {
+        id: 'config.dir',
+        label: '配置目录',
+        status: 'fail',
+        detail: `${dir} 不存在——先 cp config-example/*.md config/`,
+      },
+    ];
+  }
+  const missing: string[] = [];
+  for (const file of CONFIG_FILES) {
+    if (!(await exists(path.join(dir, file)))) missing.push(file);
+  }
+  return [
+    {
+      id: 'config.files',
+      label: '配置七件套',
+      status: missing.length === 0 ? 'ok' : missing.length === CONFIG_FILES.length ? 'fail' : 'warn',
+      detail:
+        missing.length === 0
+          ? `7 份都在 ${dir}`
+          : `缺 ${missing.join(' / ')}（缺的那块功能不会工作，其余照常）`,
+    },
+  ];
+}
+
+async function checkData(root: string, deep: boolean): Promise<Check[]> {
+  const dir = path.join(root, 'data');
+  if (!(await exists(dir))) {
+    return [{ id: 'data.dir', label: '数据目录', status: 'warn', detail: `${dir} 不存在（第一次跑班时创建）` }];
+  }
+  const checks: Check[] = [{ id: 'data.dir', label: '数据目录', status: 'ok', detail: dir }];
+  if (!deep) return checks;
+
+  const count = async (sub: string): Promise<number | null> => {
+    const target = path.join(dir, sub);
+    if (!(await exists(target))) return null;
+    const entries = await readdir(target, { withFileTypes: true }).catch(() => []);
+    return entries.filter((entry) => !entry.name.startsWith('.')).length;
+  };
+
+  const channels = await count('channels');
+  const runs = await count('runs');
+  checks.push({
+    id: 'data.records',
+    label: '数据盘点',
+    status: 'ok',
+    detail: `频道 ${channels ?? '（无）'} 个、运行记录 ${runs ?? 0} 份`,
+  });
+  return checks;
+}
+
+async function checkPlugins(root: string, options: { pluginsDir?: string; lockFile?: string }): Promise<Check[]> {
+  const location = resolvePluginLocation({
+    root,
+    pluginsDir: options.pluginsDir,
+    lockFile: options.lockFile,
+  });
+  if (!(await exists(location.pluginsDir))) {
+    return [
+      {
+        id: 'plugins.dir',
+        label: '插件目录',
+        status: 'fail',
+        detail: `${location.pluginsDir} 不存在（MEOW_PLUGINS_DIR 指错了？）`,
+      },
+    ];
+  }
+  const entries = await readdir(location.pluginsDir, { withFileTypes: true });
+  const dirs = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'));
+
+  const check = await verifyLock(location.pluginsDir, location.lockFile);
+  if (!check) {
+    return [
+      {
+        id: 'plugins.lock',
+        label: '指纹清单',
+        status: 'warn',
+        detail: `没有 ${location.lockFile}——开发环境可以没有，部署环境必须有（npm run lock / meow plugin add）`,
+      },
+    ];
+  }
+  const problems = [...check.problems];
+  // lock 里没有、目录里也没有的，属于正常卸载；但 lock 里没了文件还在，才是问题。
+  if (problems.length > 0) {
+    return [
+      {
+        id: 'plugins.lock',
+        label: '指纹清单',
+        status: 'fail',
+        detail: `与磁盘不一致（启动会拒绝）：\n    - ${problems.join('\n    - ')}`,
+      },
+    ];
+  }
+  return [
+    {
+      id: 'plugins.lock',
+      label: '指纹清单',
+      status: check.missing.length > 0 ? 'warn' : 'ok',
+      detail:
+        check.missing.length === 0
+          ? `${dirs.length} 个插件与 lock 一致`
+          : `lock 里有 ${check.missing.length} 个插件不在目录里（卸载了？相关猫会报错）：${check.missing.join('；')}`,
+    },
+  ];
+}
+
+async function checkRuntime(): Promise<Check> {
+  const major = Number(process.versions.node.split('.')[0]);
+  return {
+    id: 'runtime.node',
+    label: 'Node 版本',
+    status: major >= 22 ? 'ok' : 'warn',
+    detail: `v${process.versions.node}${major >= 22 ? '' : '（内核要求 >= 22）'}`,
+  };
+}
+
+export interface DoctorOptions {
+  root: string;
+  deep?: boolean;
+  pluginsDir?: string;
+  lockFile?: string;
+}
+
+export async function doctor(options: DoctorOptions): Promise<DoctorResult> {
+  const root = path.resolve(options.root);
+  if (!(await exists(root))) throw new CliError(`房根不存在：${root}`);
+
+  const checks: Check[] = [
+    { id: 'root', label: '房根', status: 'ok', detail: root },
+    await checkRuntime(),
+    ...(await checkConfig(root)),
+    ...(await checkData(root, options.deep ?? false)),
+    ...(await checkPlugins(root, options)),
+  ];
+
+  // 名册只对「带 web/ 的检出」有意义：部署镜像里也有一份，缺了 3D 首页会退回演示猫
+  const roster = path.join(root, 'web', 'roster.json');
+  if (await exists(path.join(root, 'web'))) {
+    const ok = await exists(roster);
+    checks.push({
+      id: 'web.roster',
+      label: '首页名册',
+      status: ok ? 'ok' : 'warn',
+      detail: ok ? path.relative(root, roster) : `缺 ${path.relative(root, roster)}（跑 npm run roster）`,
+    });
+  }
+
+  return { root, ok: checks.every((item) => item.status !== 'fail'), checks };
+}
+
+/** `--json` 用：把检查结果压成一行行，方便脚本读。 */
+export function formatDoctor(result: DoctorResult): string {
+  const icon = (status: CheckStatus): string => (status === 'ok' ? '✓' : status === 'warn' ? '!' : '✗');
+  return result.checks.map((item) => `${icon(item.status)} ${item.label}：${item.detail}`).join('\n');
+}

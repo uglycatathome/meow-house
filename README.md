@@ -6,22 +6,21 @@
 最后把成果摆在你家门口。内核只做六件事——定时、存取、投递、调模型、记账、验权限；
 猫和它们的技能都是插件，谁写的都行，插上就用，拔了不影响别人。
 
-> 状态：**P4（进程化）完成，P5（插件外挂 + 名册静态化）完成**。每个动作跑在独立子进程里，
-> `net:` 与 `memory` 都是真闸门；插件目录可以挂到卷上，3D 首页的名册由插件派生、
-> 访客仍然零 `/api` 请求。插件协议 `apiVersion: 1`：18 个动作与 6 只猫住在 `plugins/builtin/`，
-> 清单由定义文件派生，`plugins.lock.json` 锁指纹，`web/roster.json` 由 `npm run roster` 生成
-> （详见 `plugins/README.md` 与 `docs/DEV-PLAN.md`）。
+> 状态：**v0.1.0 首发**。内核、SDK、CLI、模板与文档都可发布；插件协议 `apiVersion: 1`。
+> 每个动作跑在独立子进程里，`net:` 与 `memory` 都是真闸门；插件目录可以挂到卷上，
+> 3D 首页的名册由插件派生、访客零 `/api` 请求。
+> 想写插件请直接看 **[docs/plugin-guide.md](docs/plugin-guide.md)**。
 
 ## 仓库结构
 
 ```
-packages/core      内核宿主（Fastify）：只读接口 + 静态站 + 动作子进程执行器
-packages/sdk       插件唯一编程面：清单类型、权限、宿主客户端
+packages/core      内核宿主（Fastify）：调度、数据、投递、AI、权限、日志、SSE、静态站
+packages/sdk       插件唯一编程面：清单校验、权限、宿主客户端、指纹与路径解析
 packages/testkit   假宿主、契约测试
-packages/cli       meow 命令行
+packages/cli       meow 命令行（含 hello-cat 模板，随包发布）
 plugins/builtin    官方插件（与第三方同协议）：18 个动作 + 6 只猫，平铺，靠清单 kind 区分
 plugins.lock.json  内置插件指纹表（产物被改则拒绝启动；缺插件则报错继续）
-web/               3D 门面（名册 roster.json / roster.js 是生成物，见下）
+web/               3D 门面（roster.json / roster.js 是生成物）
 admin/             控制台（React）
 config-example/    配置模板（真实 config/ 永不进仓）
 data-example/      最小样例数据（真实 data/ 永不进仓）
@@ -34,6 +33,18 @@ npm install
 cp config-example/channels.md config/channels.md   # 其余文件同理
 npm run dev          # http://127.0.0.1:3000
 ```
+
+## 写一个插件
+
+```bash
+npx @meow-house/cli new hello-cat
+cd hello-cat && npm install && npm test
+meow plugin add . --root /path/to/house     # 目录 / .tgz / npm 包名都吃
+```
+
+`meow plugin add` 会先把权限清单摊开让你确认，装完顺带刷新 `plugins.lock.json`；
+装依赖时**不执行插件的安装脚本**。完整流程与边界见
+[docs/plugin-guide.md](docs/plugin-guide.md)。
 
 ## 部署：插件挂到卷上
 
@@ -48,7 +59,6 @@ npm run dev          # http://127.0.0.1:3000
 改一个插件的文案，**不需要重建镜像**：
 
 ```bash
-# 插件目录在卷上，改名/改提示词之后
 npm run roster          # 重新派生 web/roster.json + web/roster.js（首页名册）
 npm run lock            # 重算指纹清单（不重算的话下次启动会拒绝：产物与 lock 不一致）
 ```
@@ -56,10 +66,16 @@ npm run lock            # 重算指纹清单（不重算的话下次启动会拒
 运行中的实例还会被 chokidar 自动重载（名册与动作库），所以文案改完刷新页面即可看到；
 `npm run lock` 是为了**下次重启**能过指纹校验——「改插件」和「锁指纹」必须成对做。
 
+体检一座现有小屋：
+
+```bash
+meow doctor --root /path/to/house --data
+```
+
 ## 名册：`web/roster.json` 是生成物
 
 3D 首页访客零 `/api` 请求是硬规则，所以名册不能运行时拉。它由 `npm run roster` 从
-`plugins/builtin` 下各 `agent.md` + `plugin.json` 派生：
+插件目录下各 `agent.md` + `plugin.json` 派生：
 
 - 机器知道的（id / 名字 / 职业 / 品种 / 主色 / 立绘 / 动作 / 排班）→ 自动派生；
 - 只有人知道的（站在哪个房间、怎么打招呼、怎么介绍自己）→ `web/cat-copy.js`。
@@ -69,24 +85,41 @@ npm run lock            # 重算指纹清单（不重算的话下次启动会拒
 ## 提交前自查
 
 ```bash
-npm run boundary          # 私有路径 / 敏感串 / 可见性
-npm run typecheck
-npm run manifests:check   # plugin.json 是否与定义文件同步
-npm run lock:check        # 插件指纹是否与 plugins.lock.json 一致
-npm run roster:check      # web/roster.{json,js} 是否与插件定义一致
+npm run check        # boundary + typecheck + 清单/指纹/名册三份 --check
+npx vitest run
+npm run build:server
 ```
 
-另有一个发布前验收动作（需要本机有 Chrome，不进 CI）：
+另有两个发布前验收动作（不进 CI）：
 
 ```bash
-npm run verify:home       # 无头 Chrome 打开首页，断言零 /api 请求且六只猫来自名册
+npm run verify:home    # 无头 Chrome 打开首页，断言零 /api 请求且六只猫来自名册
+npm run pack:verify    # 把四个包真 pack 一遍、装进干净目录再 import 一遍
 ```
 
-边界门禁是**红线**：`config/`、`data/`、`research/`、`.env`、`docs/HANDOFF.md` 只要出现在
-待提交列表里，CI 立刻变红。门禁自己的自测用 `npm run boundary:selftest`。
+边界门禁是**红线**：`config/`、`data/`、`research/`、`.env` 只要出现在待提交列表里，
+CI 立刻变红。门禁自己的自测用 `npm run boundary:selftest`。
 
-## 许可
+## 发布
 
-- 代码：[Apache-2.0](LICENSE)，第三方声明见 [NOTICE](NOTICE)。
-- 贡献：DCO（`Signed-off-by`），不引入 CLA。
+四个包同步发版（`@meow-house/sdk` / `core` / `testkit` / `cli`）：
+
+```bash
+npm run build:packages
+npm run pack:verify                        # 这步不过就别发
+npm version 0.1.0 --workspaces --include-workspace-root
+npm publish --workspace @meow-house/sdk    # 顺序：sdk → testkit → core → cli
+git push --follow-tags
+```
+
+插件协议版本（`apiVersion`）与包版本是两件事：前者只在契约变化时升，
+升版必须给弃用窗口。
+
+## 许可与参与
+
+- 代码：[Apache-2.0](LICENSE)，第三方声明见 [NOTICE](NOTICE)，
+  素材许可原文在 `web/assets/licenses/`。
 - **商标不入许可**：`meow-house` 名称、猫咪立绘与 logo 由项目方保留。
+- 贡献方式与门禁：[CONTRIBUTING.md](CONTRIBUTING.md)（DCO，`git commit -s`）。
+- 安全问题：[SECURITY.md](SECURITY.md)（先读威胁模型）。
+- 变更记录：[CHANGELOG.md](CHANGELOG.md)。

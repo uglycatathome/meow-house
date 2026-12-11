@@ -1,4 +1,4 @@
-import type { RunActionInfo } from '../../../../sdk/src/run.js';
+import type { RunActionInfo } from '@meow-house/sdk';
 
 /**
  * 宿主 ↔ 插件子进程之间的 IPC 报文。

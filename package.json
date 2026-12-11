@@ -1,6 +1,6 @@
 {
   "name": "meow-house",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
   "description": "A home for your AI agents",
@@ -15,9 +15,9 @@
   "scripts": {
     "dev": "tsx watch packages/core/src/main.ts",
     "dev:admin": "vite --config admin/vite.config.ts",
-    "start": "node dist/packages/core/src/main.js",
-    "build": "npm run build:admin && npm run build:server",
-    "build:server": "tsc -p tsconfig.build.json",
+    "start": "node packages/core/dist/main.js",
+    "build": "npm run build:admin && npm run build:packages",
+    "build:server": "npm run build:packages",
     "build:admin": "vite build --config admin/vite.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p admin/tsconfig.json",
     "test": "vitest run",
@@ -31,7 +31,9 @@
     "verify:home": "tsx scripts/home-zero-api.ts",
     "boundary": "node scripts/boundary-check.mjs",
     "boundary:selftest": "node scripts/boundary-selftest.mjs",
-    "check": "npm run boundary && npm run typecheck && npm run manifests:check && npm run lock:check && npm run roster:check"
+    "check": "npm run boundary && npm run typecheck && npm run manifests:check && npm run lock:check && npm run roster:check",
+    "build:packages": "npm run build -w @meow-house/sdk && npm run build -w @meow-house/testkit && npm run build -w @meow-house/core && npm run build -w @meow-house/cli",
+    "pack:verify": "tsx scripts/pack-verify.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

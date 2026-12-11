@@ -1,0 +1,277 @@
+# 插件开发指南
+
+> 面向第三方作者。内核侧的实现细节在 `docs/DEV-PLAN.md` 与源码注释里，这份只写
+> **你要做什么、做完怎么验、哪些事情目前做不到**。
+
+meow-house 的内核只做六件事：定时、存取、投递、调模型、记账、验权限。
+猫和它们的技能都是插件——谁写的都行，插上就用，拔了不影响别人。
+
+---
+
+## 0. 三分钟上手
+
+```bash
+npx @meow-house/cli new hello-cat     # 生成一个动作插件
+cd hello-cat
+npm install
+npm test                              # 只测纯函数，不需要内核
+```
+
+生成物长这样：
+
+```
+hello-cat/
+├─ plugin.json     身份与授权：id / kind / version / 权限（安装时给用户看的就是它）
+├─ action.md       运行行为：房间 / 参数 / io / ai / 入口脚本
+├─ main.ts         默认导出的函数 = 这一步的执行体
+├─ fixtures/       契约测试用的输入与期望输出
+└─ README.md
+```
+
+把它装进一座小屋，或者装进一台跑着内核的机器：
+
+```bash
+meow plugin add ./hello-cat --root /path/to/house     # 目录、.tgz、npm 包名都吃
+meow plugin list --root /path/to/house                # 看装了哪些、和 lock 一致吗
+meow plugin remove hello-cat --root /path/to/house
+```
+
+---
+
+## 1. 先选 kind
+
+| kind | 是什么 | 现在的状态 |
+| --- | --- | --- |
+| `action` | 一步处理：抓取、去噪、分类、归档、入队…… | 支持 |
+| `agent` | 一只猫：班次 + 若干 action + 自己的 io | 支持 |
+| `panel` | 3D 小屋里的家具面板（iframe 沙箱） | 最小实现 |
+| `deliverer` | 投递渠道（邮件、webhook…） | 二期 |
+
+**先写 action。** 绝大多数「我想让小屋做某件事」都是一个动作，而动作能独立测试、
+能和别人的动作串成链、坏了只影响自己那一步。只有当你需要「按时醒来」时才需要 `agent`。
+
+---
+
+## 2. `plugin.json`：清单
+
+```json
+{
+  "id": "rss-fetch",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "抓取 RSS",
+  "description": "按来源配置抓取、抽条、去重",
+  "entry": "main.ts",
+  "permissions": ["net:https://", "data:write:news-raw"]
+}
+```
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `id` | ✔ | kebab-case，包内唯一，也是 lock 里的键 |
+| `kind` | ✔ | `action` / `agent` / `panel` / `deliverer` |
+| `apiVersion` | ✔ | 现在只能是 `1`。内核升版会给弃用窗口，不会单方面破约 |
+| `version` | ✔ | 你的插件版本，semver |
+| `name` | ✔ | 展示名，中文没问题 |
+| `description` | | 一句话 |
+| `entry` | action/agent 必填 | 入口文件（相对路径）。**内核只认这个文件**，别指望它猜 `index.js` |
+| `permissions` | ✔ | 能力清单，见下 |
+| `breed` | agent 必填 | 品种 slug，全屋唯一键 |
+| `cron` | | 可选。**触发器以 `agent.md` 的 `triggers` 为准**，这里只给单班次插件方便 |
+
+清单校验用的是 `@meow-house/sdk` 的 `validateManifest`，内核调的是同一个函数：
+**你本地通过 = 内核也通过**。
+
+> 内置插件（`plugins/builtin/`）的 `plugin.json` 由 `action.md` / `agent.md` **派生**，
+> 不许手写。你写第三方插件时反过来——清单是手写的，`action.md` 只负责运行行为。
+
+---
+
+## 3. `action.md` / `agent.md`：运行行为
+
+动作（`schema: 1`）：
+
+```yaml
+---
+schema: 1
+id: hello
+name: 问候
+room: living-room          # living-room / kitchen / news-house / data-house / training-house / config-house
+params: []                 # 手动触发时给用户填的表单
+io: { read: [], write: [] }  # 读写哪些频道；这里写 whatever 就申请什么权限
+ai: null                   # 这一步要不要模型（{temperature, model, maxTokens}）
+onError: stop              # stop：这一步失败就停整条链；continue：后面的照跑
+script: main.ts            # 入口（= 清单里的 entry）
+prompt: null               # 纯提示词动作在这里指一个 .md，与 script 至少有一个
+---
+```
+
+`io` 是数据权限的**源头**：`write: [digest]` 就是 `data:write:digest`，
+支持 `news-*` 这种通配。只有 `{{channelPrefix}}-invest` 这类模板会原样保留到清单里
+（安装时给用户看「它会写那一族频道」，运行时按参数展开再判）。
+
+猫（`schema: 3`）多出：`cat`（name / role / breed / palette.coat+accent）、`triggers`
+（cron / event / manual，至少一条）、`limits`（timeoutSec / retries / maxConcurrent /
+misfire / maxTokens / maxOutputBytes / maxMemoryBytes）、`ai`（provider / model）、
+`actions`（引用哪些动作，至少一条）。
+
+---
+
+## 4. 权限：装了会得到什么
+
+| 声明 | 真正含义 | 在哪判 |
+| --- | --- | --- |
+| `data:read:<模式>` | 读这些频道的数据 | `DataService` |
+| `data:write:<模式>` | 往这些频道写 | `DataService` |
+| `ai:call` | 调模型（**花房主的钱**） | `AiService`，**发请求之前**就拒 |
+| `secret:<名字>` | 读一个密钥 | 尚未接通（见 §9） |
+| `net:<url 前缀>` | 出网（只拦 TCP，见 §9） | 子进程里的闸门 |
+| `outbox:read` / `write` / `deliver` | 查队列 / 入队 / **真发出去** | `Outbox`，三档分开 |
+
+几条容易踩的规则：
+
+- **少写一项就真的做不到。** 越权调用会得到 403，并记一条 `internal.denied`。
+- **`outbox:write` 不等于 `outbox:deliver`。** 能排队 ≠ 能替用户发信，这是故意的。
+- **权限串写错会安装失败**（`meow plugin add` 会逐条解析）。写错的权限不会「忽略掉」，
+  因为在安装时假装看不见，比装不上更糟。
+- **清单里写的权限是给人看的**；运行时数据权限以 `action.md` 的 `io` 为准。
+
+---
+
+## 5. 编写动作：`ctx`
+
+动作的默认导出就是执行体，`ctx` 是你唯一能碰到宿主的地方：
+
+```ts
+import { ctx } from '@meow-house/sdk';
+
+export default async function step() {
+  const input = ctx.input as { items?: unknown[] } | null;   // 上一步的输出
+  await ctx.log(`收到 ${input?.items?.length ?? 0} 条`);
+  const records = await ctx.readData({ channel: 'news-raw', limit: 20 });
+  await ctx.writeData({ zone: 'channels', channel: 'digest', body: '…', tags: ['daily'] });
+  return { count: records.length };                          // 成为下一步的 input
+}
+```
+
+| 分组 | 方法 |
+| --- | --- |
+| 运行信息 | `ctx.agentId` `ctx.runId` `ctx.trigger` `ctx.chain` `ctx.depth` `ctx.action` `ctx.params` `ctx.input` `ctx.authorizedTargets` |
+| 数据 | `readData` `writeData` |
+| 日志与状态 | `log` `setState`（3D 小屋里的动作）`logs.query` `logs.summary` |
+| 模型 | `callAI` `prompt`（纯提示词动作由 SDK 代调）`getSources` |
+| 收件箱 | `subscriptions` `sentDigests` `outbox.enqueue` `enqueueOrReplace` `pending` `get` `deliver` |
+| 记忆 | `memory.read` / `memory.write` |
+| 协作 | `agents.list` / `inspect` / `fix` / `proposeChange`、`actions.list` / `source` / `proposeChange` |
+
+**约定与怪癖（都是有意保留的）：**
+
+- `ctx.input` 是上一步的输出，**不会随你调用而变化**；
+- `writeData` 的 `zone` 只有 `inbox` 与 `channels`；
+- `outbox.get()` 对「不存在」返回 `null`，不抛错；
+- `ctx` 只能在运行器里用。直接 `import` 你的 `main.ts` 当普通模块调会得到
+  「没有运行绑定」——宁可报错，也不要让动作在拿不到宿主时跑出错误结果。
+  所以**把能算的算成纯函数**，`ctx` 调用留在默认导出里，测试就好写得多。
+
+---
+
+## 6. 跑起来是什么样（会影响你的写法）
+
+- **每个动作一个独立子进程**，串行执行；上一个退出才起下一个。
+- 动作源码会被 esbuild 打成单文件：你可以 `import` `node:` 内置模块、`@meow-house/sdk`、
+  自己文件里的相对模块，以及**你自己装的依赖**（打包时会从插件目录往上找 `node_modules`）。
+- **环境变量是白名单**：`MEOW_SECRET` 这类东西不会出现在你的进程里。
+- 子进程的 `cwd` 是房根，不是插件目录——按相对路径读文件会读到小屋的根上。
+- **超时会真杀**（`SIGKILL`），**内存超限也真杀**；量的是你这个进程的 RSS 峰值，
+  不是整座小屋的。
+- `console.log` 与 `process.stdout.write` 都会进运行记录的「标准输出」，摘要取最后一行。
+
+---
+
+## 7. 测试
+
+```bash
+npm test
+```
+
+写测试时按这个顺序，成本从低到高：
+
+1. **纯函数**：把判断逻辑抽出来，直接断言。这一步能覆盖 80%。
+2. **假宿主**：`@meow-house/testkit` 的 `createFakeHost({ permissions })` 会按权限裁剪
+   一个内存版宿主——**声明什么就只能做什么**，越权会出现在 `denials` 里。
+   用它验证「我的权限清单够不够、有没有多要」。
+3. **契约检查**：`checkContract(manifest, files)` 检查清单是否合规、`entry` 是否声明、
+   `fixtures/*/input.json` 是否都有配对的 `expected.json`。
+   注意它**只查配对存在，不执行对比**——真正的输入输出对比要在你自己的测试里做。
+4. **整屋联调**：`npm run dev` 起内核，手动触发。
+
+`fixtures/` 的约定：
+
+```
+fixtures/
+├─ basic/input.json      上一步的输出
+└─ basic/expected.json   你期望的返回值（人或 CI 用来对照）
+```
+
+---
+
+## 8. 安装、指纹与卷
+
+- 内核只扫**一个**插件目录：`<房根>/plugins/builtin`，可用 `MEOW_PLUGINS_DIR` 指到卷上。
+- `plugins.lock.json` 是产物的指纹表，**安装/卸载会顺带重算**。它是唯一真相：
+  启动时发现「产物被改 / 冒出未登记插件」会**拒绝启动**；发现「lock 里有、目录里没有」
+  只记警告（卸载是合法动作）。
+- 手工改过插件目录之后，要么重跑 `meow plugin add`（或 `npm run lock`），
+  要么下次启动被拦——这是设计如此。
+- **`meow plugin add` 不执行插件的 `postinstall`**（用 `npm install --ignore-scripts` 装依赖）。
+  装一个插件不该顺带跑别人的任意代码。
+
+---
+
+## 9. 目前做不到的事（别当成已经有）
+
+1. **`net:` 只拦 TCP。** `fetch` 与 `net.Socket#connect` 两条通道都包住了，
+   但 `node:dgram`（UDP）、DNS 查询与子进程没有再包。
+2. **插件能直接读写文件系统。** 子进程里 `import 'node:fs'` 是通的：`data:`/`io` 是
+   「走 ctx 的插件」的闸门，不是沙箱。同理 `node:child_process` 也能起进程。
+   真要收紧得靠容器 + 挂载卷 + seccomp，不在代码这一层。
+3. **`secret:` 尚未接通**：投递器现在从配置解密，不经过插件。
+4. **加一只猫要动仓库里两处人工内容**：`web/cat-copy.js`（房间 / 招呼语 / 自我介绍）
+   与 `web/assets/portraits/<id>.webp`（立绘）。名册派生时缺台词会直接报错，
+   不会静默生成一个不说话的空壳。让插件自带台词需要 apiVersion 2，还没做。
+5. **没有签名**：装的是谁写的、有没有被换过，只靠 npm 的 integrity 与你自己的判断。
+   官方插件发布带 provenance，第三方请自行核对来源。
+6. **一个扫描根**：官方与第三方插件住在同一个目录里，没有分「内置 / 外挂」两档。
+
+---
+
+## 10. 发到 npm
+
+- 包名：`meow-plugin-<name>`，或 `@你的scope/meow-plugin-<name>`（命名只是给人看的约定，
+  内核靠清单识别）。
+- `package.json` 里建议带 `"meow": { "apiVersion": 1, "kind": "action" }`，
+  给工具与搜索用；**安装器目前只读 `plugin.json`**。
+- `package.json` 的 `files` 必须包含 `plugin.json`、`action.md`、入口脚本；
+  依赖照常写在 `dependencies` 里（安装时会装，但不跑安装脚本）。
+- 发版前自查：
+
+```bash
+npm pack --dry-run        # 看包里到底有什么
+meow plugin add ./x.tgz --root <一座测试用小屋> --yes
+meow doctor --root <那座小屋>
+```
+
+---
+
+## 11. 排障
+
+| 现象 | 先看哪里 |
+| --- | --- |
+| 启动被拒：`X 的产物与 lock 不一致` | 改完插件没重算 lock（`meow plugin add` 或 `npm run lock`） |
+| 启动被拒：`X 在插件目录里但不在 lock 里` | 手工塞了目录：重算 lock，或删掉它 |
+| 动作 403 | 权限没声明够：核对 `action.md` 的 `io` 与 `plugin.json` 的 `permissions` |
+| 动作被「峰值 RSS」杀掉 | 在 `agent.md` 的 `limits.maxMemoryBytes` 里给够，或分步处理 |
+| 动作连不出去 | `net:` 前缀没匹配上（比较是**前缀**匹配，注意尾斜杠） |
+| 首页看不到我的猫 | `npm run roster` 没跑，或缺 `web/cat-copy.js` 台词 |
+| 说不清哪坏了 | `meow doctor --root <房根> --data` |

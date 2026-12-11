@@ -1,0 +1,10 @@
+{
+  "id": "{{id}}",
+  "kind": "action",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "name": "{{title}}",
+  "description": "最小可跑的动作：读上一步的输出，写一句问候",
+  "entry": "main.ts",
+  "permissions": []
+}

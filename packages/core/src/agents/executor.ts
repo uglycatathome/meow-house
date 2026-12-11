@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, type Plugin } from 'esbuild';
-import type { HostCall } from '../../../sdk/src/index.js';
+import type { HostCall } from '@meow-house/sdk';
 import { pluginMemoryError } from './quota.js';
 import type { ActionExecutor, ActionHandler, ActionRunHooks } from './runner.js';
 import type { CatState, ResolvedAction } from './types.js';
@@ -91,8 +91,12 @@ function post(child: ChildProcess, message: HostToChild): void {
 function resolveSdkEntry(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    // dev（tsx 直跑源码）：packages/core/src/agents → packages/sdk/src
     path.resolve(here, '../../../sdk/src/index.ts'),
-    path.resolve(here, '../../../sdk/src/index.js'),
+    // 构建产物：packages/core/dist/agents → packages/sdk/dist；
+    // 发布后是 node_modules/@meow-house/core/dist/agents → node_modules/@meow-house/sdk/dist
+    // ——两种布局的相对层级恰好一样，所以一条就够。
+    path.resolve(here, '../../../sdk/dist/index.js'),
   ];
   const found = candidates.find((candidate) => existsSync(candidate));
   if (!found) {

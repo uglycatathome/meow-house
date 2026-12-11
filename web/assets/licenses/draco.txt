@@ -1,0 +1,12 @@
+Draco 3D 几何压缩解码器
+========================
+
+Copyright Google LLC
+https://github.com/google/draco
+
+Files: web/vendor/draco/draco_decoder.wasm, web/vendor/draco/draco_wasm_wrapper.js
+
+License: Apache License 2.0
+
+本仓库根目录的 LICENSE 就是 Apache-2.0 全文；Draco 按其条款分发，
+未做修改（二进制取自 three.js 官方发行包）。NOTICE 里有本条归属声明。

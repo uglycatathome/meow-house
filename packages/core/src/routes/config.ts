@@ -9,7 +9,7 @@ import type { ConfigStore } from '../config/configStore.js';
  * 目前都指向 TS 源码，`node dist/...` 跑到这里会解析到 `.ts` 而报 ERR_MODULE_NOT_FOUND。
  * P6 打包时把 `exports` 指向构建产物，这里再换回裸包名。
  */
-import { parseFeed } from '../../../sdk/src/feed.js';
+import { parseFeed } from '@meow-house/sdk';
 import type { ReloadCoordinator } from '../runtime/reload.js';
 
 /**

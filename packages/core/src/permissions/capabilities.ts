@@ -1,4 +1,4 @@
-import { parsePermission, PermissionSet } from '../../../sdk/src/permissions.js';
+import { parsePermission, PermissionSet } from '@meow-house/sdk';
 
 /**
  * 权限收敛层：**一份匹配器，三处单点闸门**。

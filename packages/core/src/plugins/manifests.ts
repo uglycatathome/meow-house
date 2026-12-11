@@ -1,10 +1,6 @@
-import { access, readFile } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import path from 'node:path';
-import {
-  validateManifest,
-  type PluginKind,
-  type PluginManifest,
-} from '../../../sdk/src/manifest.js';
+import { readManifestFile, type PluginManifest, type PluginKind } from '@meow-house/sdk';
 
 /**
  * 插件目录 → 清单。内核侧唯一的读法。
@@ -23,26 +19,9 @@ export interface PluginManifestRead {
 }
 
 export async function readPluginManifest(dir: string): Promise<PluginManifestRead> {
-  let raw: string;
-  try {
-    raw = await readFile(path.join(dir, 'plugin.json'), 'utf8');
-  } catch {
-    return { manifest: null };
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    return { manifest: null, error: `plugin.json 不是合法 JSON: ${String(error)}` };
-  }
-
-  const checked = validateManifest(parsed);
-  if (!checked.ok) {
-    const detail = checked.issues.map((issue) => `${issue.field}: ${issue.message}`).join('；');
-    return { manifest: null, error: `plugin.json 不合法：${detail}` };
-  }
-  return { manifest: checked.manifest };
+  // 实现在 SDK：安装器（`meow plugin add`）要在没有内核的机器上做同一个判断，
+  // 两边各写一份解析迟早出现「安装器放行、内核拒绝」。
+  return readManifestFile(dir);
 }
 
 /** 目录里有没有本类插件的定义文件（`action.md` / `agent.md`）。 */

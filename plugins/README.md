@@ -124,15 +124,17 @@ npm run manifests:check   # 只校验（CI 与测试用，有漂移就非零退�
 没有 `plugin.json` 的目录（测试夹具、P2 前的老目录）按「内核信任」放行，可识别
 （`CapabilitySet.trusted`）。内置插件目录一律 `requireManifest`，第三方分发由安装器把关。
 
-### 还没有的三件事（别当成已经有）
+### 闸门已经在子进程里了（P4）
 
-1. **`net:` 拦不住任何东西**：动作在内核进程里跑，能直接 `fetch()`。
-   声明只是把意图记下来——真正的拦截要等 P4 把插件放进子进程（或在网络层加代理）。
+三个曾经写在这里的「还没有」，现在都有了：
+
+1. **`net:` 真拦得住**：动作跑在独立子进程里，`fetch` 与 `net.Socket#connect` 两条通道
+   都装了闸门，拒绝发生在连接建立之前。**仍然拦不住** UDP、DNS 与子进程——
+   详见 `docs/plugin-guide.md` §9。
 2. **权限词表里没有「看别的猫的源码 / 提变更」**：`triage`、`diagnose`、`patch`
    靠的是服务端角色闸（`doctor-cat` / `butler-cat`），清单显示 0 项权限，
-   看着像无害插件——这是安装时最容易被误解的一处。
-3. **`memory` 配额是粗粒度熔断**：进程内运行时量的是整个内核的 RSS，
-   不是这只插件的用量。P4 换成子进程后才是按插件计量。
+   看着像无害插件——这是安装时最容易被误解的一处（仍未变）。
+3. **`memory` 按插件计量**：子进程自报 RSS 峰值，量的是这只插件的用量，不是整座小屋。
 
 ## 指纹锁：`plugins.lock.json`
 
@@ -155,10 +157,12 @@ npm run lock:check    # 校验（CI、发版前；任何差异都非零退出）
 ## 分发
 
 - 官方内置：`@meow-house/plugin-<id>`，同仓 `plugins/builtin/`。
-- 第三方：`meow-plugin-<name>` 或 `@scope/meow-plugin-<name>`，走 npm。
+- 第三方：`meow-plugin-<name>` 或 `@scope/meow-plugin-<name>`，走 npm，
+  装法是 `meow plugin add <包名>@<版本>`（目录与 `.tgz` 也吃）。
 - 版本锁定在 `plugins.lock.json`（唯一真相），内核启动时校验 lock 与实际产物一致，
-  不一致拒绝启动。
+  不一致拒绝启动。安装/卸载会顺带重算这份清单，装依赖时不跑插件的安装脚本。
 
-> 当前处于 **P2**：18 个动作与 6 只猫已迁到 `plugins/builtin/`（平铺），
-> 清单由 `action.md`/`agent.md` 派生，`plugins.lock.json` 锁住指纹，品种唯一性在名册里校验。
-> **还没做**：插件安装/卸载流程、`panel` 与 `deliverer` 两类、权限真正拦截（P3）。
+> **v0.1.0**：18 个动作与 6 只猫住在 `plugins/builtin/`（平铺），清单由
+> `action.md`/`agent.md` 派生，`plugins.lock.json` 锁指纹，品种唯一性在名册里校验。
+> 第三方插件用 `meow plugin add` 安装（`docs/plugin-guide.md`）。
+> **还没做**：`panel` 的最小实现之外的扩展、`deliverer` 类（二期）、插件签名。

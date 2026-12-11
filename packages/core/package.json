@@ -1,20 +1,23 @@
 {
   "name": "@meow-house/core",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "meow-house 内核：调度、数据、投递、AI 网关、权限、日志、SSE、静态站",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   },
   "files": [
-    "src"
+    "dist"
   ],
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^8.0.3",
-    "@meow-house/sdk": "^0.0.1",
+    "@meow-house/sdk": "^0.1.0",
     "chokidar": "^4.0.1",
     "croner": "^9.1.0",
     "esbuild": "^0.28.2",
@@ -25,5 +28,11 @@
   },
   "devDependencies": {
     "@types/nodemailer": "^8.0.2"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run build"
   }
 }
