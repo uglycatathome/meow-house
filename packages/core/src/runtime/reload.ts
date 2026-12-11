@@ -8,6 +8,7 @@ import type { ConfigStore } from '../config/configStore.js';
 import type { Indexer } from '../data/indexer.js';
 import type { EventLog } from '../logs/logger.js';
 import type { HousePaths } from '../paths.js';
+import type { PanelRegistry } from '../plugins/panels.js';
 
 export interface ReloadStatus {
   at: string | null;
@@ -53,6 +54,8 @@ export class ReloadCoordinator {
       config: ConfigStore;
       library: ActionLibrary;
       registry: AgentRegistry;
+      /** 面板插件：和动作/猫住同一个根，一次重载一起刷新 */
+      panels?: PanelRegistry;
       indexer: Indexer;
       scheduler: Scheduler;
       hub: AgentEventPort;
@@ -135,6 +138,13 @@ export class ReloadCoordinator {
   private async doReloadActions(): Promise<void> {
     await this.opts.library.load();
     await this.doReloadAgents();
+    // 面板与动作平铺在同一个根：一次保存也要让面板表跟上，
+    // 否则刚装好的面板要重启才出现在书架里。
+    await this.opts.panels?.load();
+    const panelErrors = this.opts.panels?.errorList() ?? [];
+    if (panelErrors.length > 0) {
+      this.opts.hub.publish('panels.error', { errors: panelErrors }, { adminOnly: true });
+    }
     const errors = this.opts.library.errorsList();
     if (errors.length > 0) {
       this.opts.hub.publish('actions.error', { errors }, { adminOnly: true });

@@ -26,6 +26,7 @@ import { EventLog } from './logs/logger.js';
 import { LogStore } from './logs/store.js';
 import { resolveHousePaths, resolveRoots, type HousePaths } from './paths.js';
 import { findCrossRootDuplicates } from './plugins/manifests.js';
+import { PanelRegistry } from './plugins/panels.js';
 import { registerActionRoutes } from './routes/actions.js';
 import { registerAgentRoutes } from './routes/agents.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -37,6 +38,7 @@ import { registerHomeRoutes } from './routes/home.js';
 import { registerInternalRoutes } from './routes/internal.js';
 import { registerInvestRoutes } from './routes/invest.js';
 import { registerLogRoutes } from './routes/logs.js';
+import { registerPanelRoutes } from './routes/panels.js';
 import { registerStreamRoute } from './routes/stream.js';
 import { registerSubscriptionRoutes } from './routes/subscriptions.js';
 import { registerUserRoutes } from './routes/users.js';
@@ -92,6 +94,8 @@ export interface House {
   library: ActionLibrary;
   copy: CopyService;
   registry: AgentRegistry;
+  /** 面板插件（`kind: 'panel'`）：静态页由宿主按版本号托管，不执行插件代码 */
+  panels: PanelRegistry;
   state: AgentStateStore;
   runner: AgentRunner;
   scheduler: Scheduler;
@@ -183,6 +187,10 @@ export async function createHouse(options: HouseOptions): Promise<House> {
   const registry = new AgentRegistry({ dirs: agentDirs, library, requireManifest });
   await registry.load();
 
+  // 面板与猫/动作同住在插件根里（平铺），只是消费方式不同：不打包、不起进程。
+  const panels = new PanelRegistry({ dirs: pluginDirs });
+  await panels.load();
+
   // 私有副本的源与目标都问扫描结果要（P9 起插件可能来自两个根）
   const copy = new CopyService({
     actionDir: (id) => library.dirOf(id),
@@ -252,6 +260,7 @@ export async function createHouse(options: HouseOptions): Promise<House> {
     config,
     library,
     registry,
+    panels,
     indexer,
     scheduler,
     hub,
@@ -291,6 +300,7 @@ export async function createHouse(options: HouseOptions): Promise<House> {
   registerConfigRoutes(app, { config, reload });
   registerSubscriptionRoutes(app, { config, outbox });
   registerDelivererRoutes(app, { config });
+  registerPanelRoutes(app, { panels });
   registerActionRoutes(app, {
     actionDir: (id) => library.dirOf(id),
     writableDir,
@@ -360,6 +370,7 @@ export async function createHouse(options: HouseOptions): Promise<House> {
     library,
     copy,
     registry,
+    panels,
     state,
     runner,
     scheduler,

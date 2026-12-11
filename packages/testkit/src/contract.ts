@@ -27,7 +27,7 @@ export function checkContract(manifest: unknown, files: readonly string[]): Cont
     issues.push('entry: action/agent 必须声明入口文件');
   }
   if (kind === 'panel' && !panel) {
-    issues.push('panel: panel 类必须声明 dist/panel.html');
+    issues.push('panel: panel 类必须声明面板页（相对路径，如 dist/panel.html）');
   }
 
   const fixtures = files.filter((file) => file.startsWith('fixtures/'));

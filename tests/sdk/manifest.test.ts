@@ -136,7 +136,8 @@ describe('validateManifest', () => {
     const result = validateManifest({
       id: 'tv-panel',
       kind: 'panel',
-      apiVersion: 1,
+      // 用当前版本，别让用例因为「v1 早就被拒」而假通过
+      apiVersion: 2,
       version: '0.1.0',
       name: '电视面板',
       permissions: [],

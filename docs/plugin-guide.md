@@ -44,7 +44,7 @@ meow plugin remove hello-cat --root /path/to/house
 | --- | --- | --- |
 | `action` | 一步处理：抓取、去噪、分类、归档、入队…… | 支持 |
 | `agent` | 一只猫：班次 + 若干 action + 自己的 io | 支持 |
-| `panel` | 3D 小屋里的家具面板（iframe 沙箱） | 最小实现 |
+| `panel` | 3D 小屋里的家具面板（iframe 沙箱） | 支持（最小实现，见 §3.1） |
 | `deliverer` | 投递渠道（邮件、webhook…） | 二期 |
 
 **先写 action。** 绝大多数「我想让小屋做某件事」都是一个动作，而动作能独立测试、
@@ -164,6 +164,53 @@ misfire / maxTokens / maxOutputBytes / maxMemoryBytes）、`ai`（provider / mod
 > `meow plugin add` 装到这种插件会提示一句。
 > **v1 的窗口是写死的**：0.2.x 接受（弃用提示），**0.3.0 起内核不再接受**。
 > 迁移只动两处——`agent.md` 加 `copy` 块、清单的 `apiVersion` 改成 `2`，其余字段不用动。
+
+### 写一块面板（kind: panel）
+
+面板是**纯静态页**：内核不执行它的 JS，只把 `panel` 文件所在目录按
+`/plugins/<id>/<version>/...` 托管出去，页面在 `sandbox="allow-scripts allow-forms"`
+的 iframe 里跑。**不给 `allow-same-origin`**，所以它读不到 cookie、也摸不到本页 DOM。
+
+```json
+{
+  "id": "coffee-panel",
+  "kind": "panel",
+  "apiVersion": 2,
+  "version": "0.1.0",
+  "name": "咖啡角",
+  "panel": "dist/panel.html",
+  "permissions": []
+}
+```
+
+| 约束 | 说明 |
+| --- | --- |
+| `apiVersion` 必须是 2 | 面板能力随 v2 定稿；v1 会被清单校验直接拒掉 |
+| `panel` | 包内相对路径：不能绝对路径、不能带 `..`、不能是点文件 |
+| 静态根 | **`panel` 文件所在目录**（上例只托管 `dist/`），不是整个插件目录 |
+| 换内容要升 `version` | URL 带版本、缓存 `immutable` 一年；不升版本浏览器会一直用旧面板 |
+
+页面与宿主只通过 postMessage 说话（宿主只认带 `meow: 1` 的消息）：
+
+```js
+// 面板 → 宿主
+parent.postMessage({ meow: 1, type: 'ready' }, '*');
+parent.postMessage({ meow: 1, type: 'resize', height: 520 }, '*');
+parent.postMessage({ meow: 1, type: 'fetch', id: 'r1', path: '/api/health' }, '*');
+
+// 宿主 → 面板
+// { meow: 1, type: 'host', apiVersion: 2, api: ['/api/health', ...] }
+// { meow: 1, type: 'fetch', id: 'r1', ok: true, status: 200, body: { ... } }
+```
+
+- `fetch` **只允许 GET + 只读白名单**（`/api/health`、`/api/roster`、`/api/agents`、
+  `/api/home/skills`、`/api/home/overview`、`/api/admin/logs`），由宿主带会话代取；
+  写接口不开放。
+- 面板**只对管理员打开**（入口在「技能书架」底部的「插件面板」）。装一块面板
+  等于让它以你的会话读这些接口：只装你信得过的面板，别在面板里放密钥。
+- 面板自己的 JS 仍可直接 `fetch` 第三方 API（`net:` 只管动作子进程，对面板不生效，
+  只有浏览器沙箱与 CORS 约束它）。
+- 最小实现不占独立的 3D 家具位置：面板从技能书架打开，后续再做「每个面板一件家具」。
 
 ## 4. 权限：装了会得到什么
 
@@ -340,6 +387,9 @@ fixtures/
 6. **一个扫描根的日子结束了，但两边各写一半也不行**：内置插件住在镜像里，
    部署时通常**只读**——控制台/医生猫只能改外挂插件；要改官方插件请在仓库里改并重跑
    `npm run lock`（或做成 `@scope/id` 的外挂插件，但那需要不同 id）。
+7. **面板的接口白名单是固定的**：现在只有 5 个只读前缀，按插件声明扩白名单还没做。
+   面板要写操作、要订阅 `/api/stream`，都得等协议加字段——别自己去改
+   `web/boards.js` 里的 `PANEL_API_PREFIXES`，那等于给所有已装面板开后门。
 
 ---
 

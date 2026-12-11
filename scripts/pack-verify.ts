@@ -27,11 +27,13 @@ interface PackResult {
 
 async function capture(command: string, args: string[], cwd: string): Promise<string> {
   const shell = process.platform === 'win32';
-  const prepared = shell
-    ? args.map((arg) => (/[\s"]/.test(arg) ? `"${arg.replaceAll('"', '\\"')}"` : arg))
-    : args;
+  // shell 模式下**命令本身**也要引号：Windows 上 node 常装在带空格的
+  // Program Files 目录里，不包引号会被 cmd 在空格处截断。
+  const quote = (value: string): string => (/[\s"]/.test(value) ? `"${value.replaceAll('"', '\\"')}"` : value);
+  const prepared = shell ? args.map(quote) : args;
+  const executable = shell ? quote(command) : command;
   return new Promise((resolve, reject) => {
-    const child = spawn(command, prepared, { cwd, shell, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(executable, prepared, { cwd, shell, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     child.stdout?.on('data', (chunk) => (out += String(chunk)));
@@ -71,7 +73,11 @@ async function main(): Promise<void> {
       const raw = await capture('npm', ['pack', '--pack-destination', tarballs, '--json'], path.join(repoRoot, 'packages', pkg));
       let parsed: PackResult[] = [];
       try {
-        parsed = JSON.parse(raw.slice(raw.indexOf('['))) as PackResult[];
+        // npm 11 起 `pack --json` 回的是「按包名索引的对象」，更早的版本回数组。
+        // 两种都认：这段脚本的价值在「真解包再 import」，不该被 npm 的输出形状卡住。
+        const start = raw.search(/[[{]/);
+        const payload = JSON.parse(raw.slice(start)) as PackResult[] | Record<string, PackResult>;
+        parsed = Array.isArray(payload) ? payload : Object.values(payload);
       } catch {
         throw new Error(`npm pack ${pkg} 的输出读不懂：${raw.slice(0, 200)}`);
       }

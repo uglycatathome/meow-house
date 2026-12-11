@@ -3,6 +3,28 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；
 版本号走 semver，插件协议版本是另一个数字（`apiVersion`）。
 
+## 未发布
+
+### 面板插件（`kind: panel`，最小实现）
+
+- 第三方插件可以带一块静态面板：清单写 `panel: "dist/panel.html"`，
+  宿主按 `/plugins/<id>/<version>/...` **版本化托管**（`private, immutable` 一年），
+  换内容必须换 URL。
+- 页面在 `sandbox="allow-scripts allow-forms"` 的 iframe 里跑（**没有同源权限**），
+  只能通过 `meow: 1` 的 postMessage 与宿主对话：`ready` / `resize` / `fetch`。
+  `fetch` 只放行 GET + 只读白名单（health / roster / agents / home skills+overview / admin logs）。
+- **只有管理员能打开**：入口在 3D 小屋「技能书架」底部的「插件面板」。
+  装一块面板 = 让它以管理员的会话读那几个只读接口，安装时自行判断来源。
+- 内核新增 `PanelRegistry`（扫两个根、校验入口在插件目录内、坏面板记错不拖垮小屋）；
+  `/api/panels` 返回元数据；`npm run lock` 无需改动（指纹本来就按 kind 收）。
+- **协议收紧**：`kind: 'panel'` 强制 `apiVersion: 2`（面板此前从未落地，无兼容成本）。
+- `meow plugin add` 装 panel 时校验 `panel` 文件确实在包里，避免「列表里有、点开 404」。
+
+### 维护
+
+- `npm run pack:verify` 兼容 npm 11 的 `pack --json` 新输出（按包名索引的对象），
+  并给命令本身加引号（node 装在带空格的 Program Files 下时不会再被 cmd 截断）。
+
 ## 0.2.0 — 2026-12-11（补记：与上方同批发布）
 
 `secret:` 接了：插件终于能读房主**显式登记**的密钥，而不用再让投递器代劳。

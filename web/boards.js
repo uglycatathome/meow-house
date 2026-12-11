@@ -30,6 +30,22 @@ const RUN_STATUS = {
   skipped: { label: '跳过', tone: 'warn' },
 };
 
+/**
+ * 面板 iframe 能请宿主代取的只读接口。
+ *
+ * 面板是第三方代码，在 `sandbox="allow-scripts"` 里跑（没有同源权限），
+ * 所以拿不到 cookie、也不会自己去调 /api——只能发 postMessage，由宿主带会话代取。
+ * **这里只放只读接口**：加一个写接口，等于给所有已装面板一个改配置的后门。
+ */
+const PANEL_API_PREFIXES = [
+  '/api/health',
+  '/api/roster',
+  '/api/agents',
+  '/api/home/skills',
+  '/api/home/overview',
+  '/api/admin/logs',
+];
+
 // ── 面板目录 ────────────────────────────────────────────────────────────
 // auth: none=不用登录 / user=登录可见 / admin=只有管理员
 const BOARDS = {
@@ -877,6 +893,128 @@ async function renderNewsdesk(view) {
   view.button('去配置屋', { href: '/admin/config', variant: 'ghost' });
 }
 
+// ── 插件面板（panel 插件）────────────────────────────────────────────────
+//
+// 面板是第三方静态页，宿主按 `/plugins/<id>/<version>/...` 托管、用 iframe 沙箱加载。
+// 它拿不到 cookie（没有 allow-same-origin），只能发三种 postMessage：
+//   { meow:1, type:'ready' }                      → 宿主回 api 白名单
+//   { meow:1, type:'resize', height }             → 调 iframe 高度
+//   { meow:1, type:'fetch', id, path }            → 宿主带会话代取只读接口
+// 消息必须带 meow:1，且只认它自己那个 contentWindow 发来的——别放宽成「谁都能问」。
+
+function mountPanel(container, panel) {
+  container.innerHTML = '';
+  const frame = h('iframe', 'fp-panel-frame');
+  frame.src = panel.url;
+  frame.title = panel.name;
+  // 不给 allow-same-origin：面板与宿主不同源，读不到 cookie / DOM
+  frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+  frame.setAttribute('referrerpolicy', 'no-referrer');
+  container.appendChild(frame);
+
+  const reply = (payload) => {
+    try {
+      frame.contentWindow.postMessage({ meow: 1, ...payload }, '*');
+    } catch {
+      // iframe 已经卸载，消息丢掉即可
+    }
+  };
+
+  const onMessage = async (event) => {
+    if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+    const data = event.data;
+    if (!data || data.meow !== 1 || typeof data.type !== 'string') return;
+
+    if (data.type === 'ready') {
+      reply({ type: 'host', apiVersion: 2, api: PANEL_API_PREFIXES });
+      return;
+    }
+
+    if (data.type === 'resize') {
+      const height = Math.max(240, Math.min(900, Number(data.height) || 0));
+      frame.style.height = height + 'px';
+      return;
+    }
+
+    if (data.type === 'fetch') {
+      const id = data.id;
+      const target = String(data.path ?? '');
+      const method = String(data.method ?? 'GET').toUpperCase();
+      const allowed =
+        method === 'GET' &&
+        PANEL_API_PREFIXES.some(
+          (prefix) => target === prefix || target.startsWith(prefix + '?') || target.startsWith(prefix + '/'),
+        );
+      if (!allowed) {
+        reply({ type: 'fetch', id, ok: false, status: 403, body: { error: 'bridge-denied' } });
+        return;
+      }
+      try {
+        const res = await fetch(target, { credentials: 'same-origin', headers: { accept: 'application/json' } });
+        const text = (await res.text()).slice(0, 512 * 1024);
+        let body = text;
+        try {
+          body = text ? JSON.parse(text) : null;
+        } catch {
+          // 非 JSON 原样回文本
+        }
+        reply({ type: 'fetch', id, ok: res.ok, status: res.status, body });
+      } catch (err) {
+        reply({ type: 'fetch', id, ok: false, status: 0, body: { error: String((err && err.message) || err) } });
+      }
+    }
+  };
+
+  window.addEventListener('message', onMessage);
+  // 换面板或关掉面板时摘掉监听：MutationObserver 比在 close() 里逐个登记可靠，
+  // 也不会因为「面板被 view.body.innerHTML='' 清掉」而留下悬挂回调。
+  const observer = new MutationObserver(() => {
+    if (container.contains(frame)) return;
+    window.removeEventListener('message', onMessage);
+    observer.disconnect();
+  });
+  observer.observe(container, { childList: true });
+  return frame;
+}
+
+async function renderPanelSection(view) {
+  let panels;
+  try {
+    const data = await getJson('/api/panels');
+    panels = Array.isArray(data.panels) ? data.panels : [];
+  } catch (err) {
+    // 401 交给 open() 统一跳登录；其余错误只影响这一节，不拖垮整张书架
+    if (err && err.code === 401) throw err;
+    const sec = view.section('插件面板', '读不到列表');
+    sec.appendChild(view.note(`面板列表暂时取不到：${(err && err.message) || err}`, 'warn'));
+    return;
+  }
+
+  const sec = view.section('插件面板', panels.length ? `${panels.length} 块 · iframe 沙箱` : undefined);
+  if (panels.length === 0) {
+    sec.appendChild(
+      view.note('还没装带面板的插件。面板只对管理员开放：装一块面板，等于让它以你的会话读白名单里的只读接口。'),
+    );
+    return;
+  }
+
+  const pick = h('div', 'fp-panel-pick');
+  const host = h('div', 'fp-panel-host');
+  for (const panel of panels) {
+    const btn = h('button', 'fp-btn ghost small', panel.name);
+    btn.type = 'button';
+    btn.title = panel.description || panel.name;
+    btn.addEventListener('click', () => {
+      for (const el of pick.children) el.classList.remove('is-on');
+      btn.classList.add('is-on');
+      mountPanel(host, panel);
+    });
+    pick.appendChild(btn);
+  }
+  sec.appendChild(pick);
+  sec.appendChild(host);
+}
+
 async function renderSkills(view) {
   const data = await getJson('/api/home/skills');
   const cats = Array.isArray(data.cats) ? data.cats : [];
@@ -891,25 +1029,24 @@ async function renderSkills(view) {
 
   if (cats.length === 0) {
     view.body.appendChild(view.empty('书架是空的', '还没有注册任何一只猫。'));
-    view.button('去培训屋', { href: '/admin/training', variant: 'ghost' });
-    return;
-  }
-
-  for (const cat of cats) {
-    const sec = view.section(`${cat.name} · ${cat.role}`, `${cat.actions.length} 本`);
-    if (cat.actions.length === 0) {
-      sec.appendChild(view.note('这本架上还没挂技能。'));
-      continue;
-    }
-    for (const action of cat.actions) {
-      const copy = action.mode === 'copy';
-      sec.appendChild(view.row({
-        title: action.name,
-        meta: [action.id, action.room ? roomLabel(action.room) : null, action.hasPrompt ? '带提示词' : null].filter(Boolean).join(' · '),
-        right: h('span', 'fp-chip ' + (copy ? 'warn' : ''), copy ? '本地副本' : '引用原件'),
-      }));
+  } else {
+    for (const cat of cats) {
+      const sec = view.section(`${cat.name} · ${cat.role}`, `${cat.actions.length} 本`);
+      if (cat.actions.length === 0) {
+        sec.appendChild(view.note('这本架上还没挂技能。'));
+        continue;
+      }
+      for (const action of cat.actions) {
+        const copy = action.mode === 'copy';
+        sec.appendChild(view.row({
+          title: action.name,
+          meta: [action.id, action.room ? roomLabel(action.room) : null, action.hasPrompt ? '带提示词' : null].filter(Boolean).join(' · '),
+          right: h('span', 'fp-chip ' + (copy ? 'warn' : ''), copy ? '本地副本' : '引用原件'),
+        }));
+      }
     }
   }
+  await renderPanelSection(view);
   view.button('去培训屋', { href: '/admin/training', variant: 'ghost' });
 }
 

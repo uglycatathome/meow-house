@@ -451,3 +451,21 @@
   /* 手指按得准的关闭圆纽：宽高与 min-* 成对，保证还是正圆 */
   #furn-panel .fp-btn.fp-close { width: 26px; height: 26px; min-width: 26px; min-height: 26px; right: 10px; top: 10px; }
 }
+
+/* 插件面板：iframe 按 `/plugins/<id>/<version>/` 加载，高度由面板自己 postMessage 报。
+   没给 allow-same-origin，所以这里不能给它任何「像本页一部分」的样式假设。 */
+#furn-panel .fp-panel-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+#furn-panel .fp-panel-pick .fp-btn.is-on {
+  border-color: rgba(255, 214, 150, .9);
+  background: rgba(122, 72, 32, .55);
+  color: #ffe1a8;
+}
+#furn-panel .fp-panel-host:empty { display: none; }
+#furn-panel .fp-panel-frame {
+  display: block;
+  width: 100%;
+  height: 420px;
+  border: 1px solid rgba(232, 189, 114, .32);
+  border-radius: 4px;
+  background: #1a120e;
+}

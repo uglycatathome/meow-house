@@ -229,6 +229,21 @@ export async function install(spec: string, options: InstallOptions): Promise<In
       }
     }
 
+    // 面板不执行脚本，入口就是那张静态页：装之前确认它在包里，
+    // 否则会装出一个「面板列表里有、点开 404」的插件。
+    if (manifest.kind === 'panel') {
+      if (!manifest.panel) throw new CliError('panel 插件缺少 panel 字段');
+      const panelFile = path.resolve(source, manifest.panel);
+      const root = path.resolve(source) + path.sep;
+      if (!panelFile.startsWith(root)) {
+        throw new CliError(`panel 必须是包内相对路径：${manifest.panel}`);
+      }
+      const info = await stat(panelFile).catch(() => null);
+      if (!info?.isFile()) {
+        throw new CliError(`清单声明的面板页不存在：${manifest.panel}（包没打全？）`);
+      }
+    }
+
     const target = path.join(targets.pluginsDir, manifest.id);
     const existing = await stat(target).catch(() => null);
     if (existing && !options.force) {

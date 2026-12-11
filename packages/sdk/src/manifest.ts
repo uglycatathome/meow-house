@@ -123,7 +123,13 @@ export interface PluginManifest {
   permissions: string[];
   /** 插件入口（相对路径） */
   entry?: string;
-  /** panel 类的 iframe 页面（相对路径，sandbox 加载） */
+  /**
+   * panel 类的 iframe 页面（相对路径，如 `dist/panel.html`）。
+   *
+   * 宿主按 `/plugins/<id>/<version>/<文件名>` 托管**这个文件所在目录**，
+   * 页面在 `sandbox="allow-scripts allow-forms"` 的 iframe 里运行，只能通过
+   * postMessage 白名单向宿主取数据（见 plugin-guide 的「写一个面板」）。
+   */
   panel?: string;
   /** 猫在 3D 小屋里的介绍（apiVersion 2，仅 agent） */
   copy?: PluginCopy;
@@ -219,6 +225,11 @@ export function validateManifest(input: unknown): ManifestResult {
 
   if (kind === 'panel' && typeof raw.panel !== 'string') {
     issues.push({ field: 'panel', message: 'panel 必须给出 dist/panel.html 相对路径' });
+  }
+  // 面板是 v2 才落地的能力：v1 从未有过消费方，此刻收紧没有兼容成本。
+  // 反过来放行 v1 只会让作者以为「写了 panel 就生效」，而安装时没有任何提示。
+  if (kind === 'panel' && apiVersion !== 2) {
+    issues.push({ field: 'apiVersion', message: 'panel 需要 apiVersion 2（面板协议随 v2 定稿）' });
   }
 
   if (!Array.isArray(raw.permissions)) {

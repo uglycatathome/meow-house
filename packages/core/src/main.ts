@@ -89,7 +89,12 @@ house.logs.record('system.startup', {
   plugins_dir: rootList.map((root) => `${root.kind}:${root.dir}`).join(' + '),
   agents: house.registry.list().length,
   actions: house.library.list().length,
-  errors: [...house.registry.errorList(), ...house.library.errorsList()].map((item) => `${item.id}: ${item.error}`),
+  panels: house.panels.list().length,
+  errors: [
+    ...house.registry.errorList(),
+    ...house.library.errorsList(),
+    ...house.panels.errorList(),
+  ].map((item) => `${item.id}: ${item.error}`),
 });
 
 /**
