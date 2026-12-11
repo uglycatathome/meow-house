@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
+import { apiDeprecation, PLUGIN_API_VERSION } from '@meow-house/sdk';
 import { doctor, formatDoctor } from './doctor.js';
 import { CliError } from './errors.js';
 import { install, list, remove } from './install.js';
@@ -192,13 +193,17 @@ export async function main(argv: string[] = process.argv.slice(2), io: CliIo = {
           out(`\n已装 ${result.manifest.id} ${result.manifest.version}\n`);
           out(`  目录 ${result.target}\n`);
           out(`  指纹 ${result.lockFile}（已重算）\n`);
-          if (result.manifest.kind === 'agent' && result.manifest.apiVersion === 1) {
-            // 弃用窗口的提示：不拦安装，但要说清它缺什么——否则房主只会看到首页上
-            // 一只不说话的猫，然后以为是插件坏了。
-            out(
-              '\n！这只猫还是协议 v1：它的房间 / 招呼语 / 自我介绍要由房主在 web/cat-copy.js 里写。\n' +
-                '  让插件升到 apiVersion 2（清单里写 copy 与 portrait）就不用再改宿主的文件。\n',
-            );
+          // 弃用窗口的提示：不拦安装，但要说清三件事——几时不再接受、为什么、以及怎么改。
+          // 只写「将来会」等于没说：作者不会为一个没有日期的「将来」改插件。
+          const deprecated = apiDeprecation(result.manifest.apiVersion);
+          if (deprecated) {
+            out(`\n！协议 v${deprecated.version} 已弃用：内核 ${deprecated.removedIn} 起不再接受它。\n`);
+            out(`  ${deprecated.reason}\n`);
+            out(`  升级到 apiVersion ${PLUGIN_API_VERSION} 即可，其余字段不用动。\n`);
+            if (result.manifest.kind === 'agent') {
+              // v1 的猫还多一件事：台词不在插件里，房主不补的话首页上是一只不说话的猫
+              out('  注意：它的房间 / 招呼语 / 自我介绍要由房主在 web/cat-copy.js 里写。\n');
+            }
           }
           return 0;
         }

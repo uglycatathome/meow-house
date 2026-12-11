@@ -4,19 +4,67 @@
  *
  * | apiVersion | 状态 | 差别 |
  * | --- | --- | --- |
- * | 1 | 弃用中（仍接受） | 猫的「房间 / 招呼语 / 自我介绍」只能由房主在 `web/cat-copy.js` 里写 |
+ * | 1 | 弃用中（仍接受，**0.3.0 起拒绝**） | 猫的「房间 / 招呼语 / 自我介绍」只能由房主在 `web/cat-copy.js` 里写 |
  * | 2 | 当前 | 猫可以在清单里自带 `copy` 与 `portrait`，装进任何一座小屋都不用改宿主的文件 |
  *
  * v1 之所以还在：已经装出去的插件不能因为内核升版就停止工作。但它会拿到一条
  * 「请升到 v2」的提示——弃用窗口是**可预期**的，不是永久兼容。
+ *
+ * 那个「0.3.0」不是一个说法，是 {@link PLUGIN_API_DEPRECATIONS} 里的一条数据，
+ * 并且有一条测试盯着它（见 `tests/plugin/manifests.test.ts`）：内核版本一旦升到
+ * `removedIn`，测试会要求把 v1 从 {@link SUPPORTED_PLUGIN_API_VERSIONS} 里删掉。
+ * 换句话说，**到点不翻会红**，而不是靠下一个人记得。
  */
 
 export const PLUGIN_API_VERSION = 2;
 
-/** 内核现在**接受**的版本集合。顺序即「从旧到新」，升版时往末尾加，不删。 */
+/**
+ * 内核现在**接受**的版本集合。顺序即「从旧到新」，升版时往末尾加。
+ *
+ * 删是允许的，但只有一条路：走 {@link PLUGIN_API_DEPRECATIONS} 的 `removedIn`。
+ * 直接删等于单方面破约——已经装出去的插件会一夜之间罢工。
+ */
 export const SUPPORTED_PLUGIN_API_VERSIONS = [1, 2] as const;
 
 export type PluginApiVersion = (typeof SUPPORTED_PLUGIN_API_VERSIONS)[number];
+
+/**
+ * 一条弃用登记。
+ *
+ * 三个字段各有各的用处，缺一条就会变回「将来会」那种含糊说法：
+ * - `since`：从哪个内核版本起开始劝升级（安装时会打印）；
+ * - `removedIn`：**从哪个内核版本起不再接受**（这一条是承诺，测试盯着它）；
+ * - `reason`：为什么弃用 + 迁到新版本要做什么，作者照着就能改。
+ */
+export interface PluginApiDeprecation {
+  version: number;
+  since: string;
+  removedIn: string;
+  reason: string;
+}
+
+/**
+ * 弃用登记表。
+ *
+ * 0.2.0 是第一个会对外发布的版本，那时 v1 仍接受、只提示一句；0.3.0 起拒绝。
+ * 给一个已发布的 minor 当期，是「弃用窗口」能叫窗口的最小值——再短就等于
+ * 升版当天要求所有人改插件，再长就等于永久兼容。
+ */
+export const PLUGIN_API_DEPRECATIONS: readonly PluginApiDeprecation[] = [
+  {
+    version: 1,
+    since: '0.2.0',
+    removedIn: '0.3.0',
+    reason:
+      'v1 的猫没法自带「房间 / 招呼语 / 自我介绍」，只能由房主改 web/cat-copy.js；' +
+      '把 agent.md 里加上 copy 块、清单的 apiVersion 改成 2 即可（其余字段不用动）',
+  },
+];
+
+/** 某个版本的弃用登记；没登记（= 现行版本）返回 undefined。 */
+export function apiDeprecation(version: number): PluginApiDeprecation | undefined {
+  return PLUGIN_API_DEPRECATIONS.find((item) => item.version === version);
+}
 
 /** 四类扩展点。deliverer 二期，其余首期。 */
 export type PluginKind = 'action' | 'agent' | 'panel' | 'deliverer';
@@ -131,9 +179,13 @@ export function validateManifest(input: unknown): ManifestResult {
     typeof apiVersion !== 'number' ||
     !(SUPPORTED_PLUGIN_API_VERSIONS as readonly number[]).includes(apiVersion)
   ) {
+    const retired = typeof apiVersion === 'number' ? apiDeprecation(apiVersion) : undefined;
     issues.push({
       field: 'apiVersion',
-      message: `必须是 ${SUPPORTED_PLUGIN_API_VERSIONS.join(' 或 ')}，收到 ${String(apiVersion)}（当前版本 ${PLUGIN_API_VERSION}）`,
+      // 「不再接受」和「读不懂」是两种处境：前者要给出迁移路径，后者只能让他升级内核
+      message: retired
+        ? `apiVersion ${retired.version} 自 ${retired.removedIn} 起不再接受：${retired.reason}`
+        : `必须是 ${SUPPORTED_PLUGIN_API_VERSIONS.join(' 或 ')}，收到 ${String(apiVersion)}（当前版本 ${PLUGIN_API_VERSION}）`,
     });
   }
 

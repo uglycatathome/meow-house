@@ -1,12 +1,15 @@
 export {
+  PLUGIN_API_DEPRECATIONS,
   PLUGIN_API_VERSION,
   SCENE_ROOMS,
   SUPPORTED_PLUGIN_API_VERSIONS,
+  apiDeprecation,
   validateManifest,
 } from './manifest.js';
 export type {
   ManifestIssue,
   ManifestResult,
+  PluginApiDeprecation,
   PluginApiVersion,
   PluginCopy,
   PluginKind,
