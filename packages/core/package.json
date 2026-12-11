@@ -3,6 +3,13 @@
   "version": "0.2.0",
   "license": "Apache-2.0",
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uglycatathome/meow-house.git"
+  },
   "description": "meow-house 内核：调度、数据、投递、AI 网关、权限、日志、SSE、静态站",
   "exports": {
     ".": {

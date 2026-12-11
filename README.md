@@ -111,13 +111,26 @@ CI 立刻变红。门禁自己的自测用 `npm run boundary:selftest`。
 
 四个包同步发版（`@meow-house/sdk` / `core` / `testkit` / `cli`）：
 
+首版按 0.2.0 发（registry 上还没有这个版本）。四个包有 `publishConfig.access: public`
+与 `repository.url`，所以不用再加 `--access public`；将来配好 trusted publishing 之后，
+CI 里也不要设 `NPM_TOKEN`（classic token 已吊销，走 OIDC）。
+
+**首版必须人工发一次**（Trusted Publisher 只能配在已存在的包上）：
+
 ```bash
-npm run build:packages
+npm run check
+npm run build:server
 npm run pack:verify                        # 这步不过就别发
-npm version 0.1.0 --workspaces --include-workspace-root
+npm login                                  # 账号已开 2FA，发布时会再验一次
 npm publish --workspace @meow-house/sdk    # 顺序：sdk → testkit → core → cli
-git push --follow-tags
+npm publish --workspace @meow-house/testkit
+npm publish --workspace @meow-house/core
+npm publish --workspace @meow-house/cli
 ```
+
+后续常规发版才用 `npm version <新版本> --workspaces --include-workspace-root` 统一升版本
+（CI 里用 tag `v*` 触发发布）。注意 **v1 的弃用窗口钉在 0.3.0**：升到 0.3.0 那条测试会要求
+把 v1 从 `SUPPORTED_PLUGIN_API_VERSIONS` 里删掉——升级和弃用要一起做。
 
 插件协议版本（`apiVersion`）与包版本是两件事：前者只在契约变化时升，
 升版必须给弃用窗口。

@@ -3,6 +3,13 @@
   "version": "0.2.0",
   "license": "Apache-2.0",
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uglycatathome/meow-house.git"
+  },
   "description": "meow-house 插件开发期工具：假宿主、契约测试、fixture 校验",
   "exports": {
     ".": {
