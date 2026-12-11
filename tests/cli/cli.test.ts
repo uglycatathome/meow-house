@@ -184,6 +184,39 @@ describe('meow plugin add / list / remove', () => {
     expect(await readdir(path.join(root, 'plugins', 'builtin')).catch(() => [])).toEqual(['junk']);
   });
 
+  it('装 v1 的猫：提示台词要房主自己写（不拦安装，但别让人猜）', async () => {
+    const root = await makeTempDir('meow-cli-v1cat-');
+    const src = path.join(root, 'src', 'old-cat');
+    await mkdir(src, { recursive: true });
+    await writeFile(
+      path.join(src, 'agent.md'),
+      [
+        '---',
+        'schema: 3',
+        'id: old-cat',
+        'cat: { name: 老猫, role: 测试, breed: 三花, palette: { coat: "#c9a227", accent: "#8b5e34" } }',
+        'triggers: [{ manual: true }]',
+        'limits: { timeoutSec: 60, retries: 0, maxConcurrent: 1, misfire: skip }',
+        'ai: { provider: p, model: m, temperature: 0 }',
+        'io: { read: [], write: [] }',
+        'actions: [{ id: old-cat, mode: reference, params: {} }]',
+        '---',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    await writeFile(
+      path.join(src, 'plugin.json'),
+      JSON.stringify({ id: 'old-cat', kind: 'agent', apiVersion: 1, version: '0.1.0', name: '老猫', breed: 'calico', entry: 'agent.md', permissions: [] }, null, 2),
+      'utf8',
+    );
+
+    const result = await run(['plugin', 'add', src, '--root', root, '--yes'], root);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('协议 v1');
+    expect(result.out).toContain('apiVersion 2');
+  });
+
   it('重复安装要人明确说覆盖，--force 之后版本跟着走', async () => {
     const root = await makeTempDir('meow-cli-add-again-');
     const src = await writePlugin(path.join(root, 'src', 'hello'));

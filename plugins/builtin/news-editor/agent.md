@@ -22,6 +22,11 @@ ai: { provider: deepseek, model: deepseek-ai/DeepSeek-V4.1-Flash-1017, temperatu
 io:
   read: [news-feed]
   write: [news-invest, news-startup, news-side, news-career, news-topic, news-life]
+# 3D 小屋里的自我介绍。跟着插件走，换一座小屋不用房主再写一遍（apiVersion 2）。
+copy:
+  room: D
+  greeting: "刚回来，爪子还带着墨。有事快说，我四点还得再出门一趟。"
+  intro: "我是记者。每天 04:00 出门把四十多个新闻源翻一遍，按投资、创业、副业、职业、选题、惠民六类归档，只留标题和链接、不搬人家正文；09:30 和 17:00 再各跑一趟，免得早上的条目被源站挤出列表。挑出来的料交给主编。"
 actions:
   - { id: rss-fetch, mode: reference, params: { sourceChannel: news-feed, maxAgeHours: 24 } }
   - { id: denoise, mode: reference, params: {} }

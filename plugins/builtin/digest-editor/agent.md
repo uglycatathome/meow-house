@@ -23,6 +23,11 @@ ai: { provider: deepseek, model: deepseek-ai/DeepSeek-V4.1-Flash-1017, temperatu
 io:
   read: [news-invest, news-startup, news-side, news-career, news-topic, news-life]
   write: []
+# 3D 小屋里的自我介绍。跟着插件走，换一座小屋不用房主再写一遍（apiVersion 2）。
+copy:
+  room: D
+  greeting: "（把报纸放下，扶了扶眼镜）今天能上桌的，就一条。"
+  intro: "我是主编。04:30 从记者叼回来的标题里挑今天值得看的那一条——默认 1 条、最多 3 条，宁缺毋滥；再按订阅者的身份写一句能直接照做的建议。一天就这一班，实在没料也会说一句，不让订阅者以为我停了。"
 actions:
   # 候选默认「0=不限」（2026-12-08）：把 24h 窗口内去重归档后的**全部**条目送主编，
   # 不再按「每类最新 N 条」截断。12-08 政治局会议稿就是被同批晚写几百毫秒的稿挤出前 5、

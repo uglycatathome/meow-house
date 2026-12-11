@@ -9,6 +9,8 @@
  * 字段名一律照老仓（`agent.md`、`data/runs/*.md` 里就是这些），改名等于让老数据读不出来。
  */
 
+import type { SceneRoom } from '@meow-house/sdk';
+
 import type { CapabilitySet } from '../permissions/capabilities.js';
 
 /** 猫的状态（3D 小屋与 `/api/agents` 都按它画）。 */
@@ -120,6 +122,8 @@ export interface AgentMetaV3 {
   ai: { provider: string; model: string; temperature: number };
   io: { read: string[]; write: string[] };
   actions: ActionInstance[];
+  /** 3D 小屋里的自我介绍；缺省按 `agent.md` 的 role 与默认房间生成 */
+  copy?: { room?: SceneRoom; greeting?: string; intro?: string };
   capabilities?: {
     inspectAgents?: string[];
     triggerAgents?: string[];

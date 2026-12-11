@@ -58,7 +58,7 @@ meow plugin remove hello-cat --root /path/to/house
 {
   "id": "rss-fetch",
   "kind": "action",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "抓取 RSS",
   "description": "按来源配置抓取、抽条、去重",
@@ -71,7 +71,7 @@ meow plugin remove hello-cat --root /path/to/house
 | --- | --- | --- |
 | `id` | ✔ | kebab-case，包内唯一，也是 lock 里的键 |
 | `kind` | ✔ | `action` / `agent` / `panel` / `deliverer` |
-| `apiVersion` | ✔ | 现在只能是 `1`。内核升版会给弃用窗口，不会单方面破约 |
+| `apiVersion` | ✔ | 当前是 `2`；`1` 仍接受（弃用窗口），但拿不到 v2 的能力 |
 | `version` | ✔ | 你的插件版本，semver |
 | `name` | ✔ | 展示名，中文没问题 |
 | `description` | | 一句话 |
@@ -117,6 +117,51 @@ misfire / maxTokens / maxOutputBytes / maxMemoryBytes）、`ai`（provider / mod
 `actions`（引用哪些动作，至少一条）。
 
 ---
+
+### 写一只猫（自包含）
+
+`agent` 比动作多两样东西：班次（`triggers`）和**它自己的自我介绍**。
+后者是 v2 新增的：房间、招呼语、介绍放在 `plugin.json` 的 `copy` 里，
+立绘放成插件目录下的 `portrait.webp`——装到任何一座小屋都带着，不用房主改宿主的文件。
+
+```json
+{
+  "id": "calico-cat",
+  "kind": "agent",
+  "apiVersion": 2,
+  "version": "0.1.0",
+  "name": "三花",
+  "breed": "calico",
+  "entry": "agent.md",
+  "permissions": ["data:read:news-feed"],
+  "copy": {
+    "room": "K",
+    "greeting": "锅还热着，先说事。",
+    "intro": "我是厨房里的那只。每天 07:00 把昨天的新闻按类分好，早餐前放在餐桌上。"
+  },
+  "portrait": "portrait.webp"
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `copy.room` | 3D 房间代号：`L` 客厅 / `K` 厨房 / `D` 餐厅 / `B` 卧室 / `H` 门厅 / `S` 书房 / `G` 阳光房。写错会被清单校验拦下（否则猫会被放到不存在的位置上，且没有任何报错） |
+| `copy.greeting` | 鼠标点上去时它说的第一句。**写清它此刻在干什么**，比「你好」有用 |
+| `copy.intro` | 自我介绍：做什么、什么时候做、产出交到哪。只写「我是记者」不算数 |
+| `portrait` | 只能是 `"portrait.webp"`（固定文件名：首页按扩展名取 MIME）。625×625 左右的方图最稳 |
+
+三样都可以不写，缺省是：房间 `L`、一句「在忙」的通用招呼、介绍=职业。
+**但首页上不说话的猫看起来像坏了**，所以仓库门禁（`roster:check`）缺台词会直接报错。
+
+装好之后跑一次 `npm run roster`：它把 `portrait.webp` 复制到
+`web/assets/portraits/<id>.webp`，再把名册写进 `web/roster.json` / `roster.js`。
+访客零 `/api` 请求的硬规则不允许运行时去插件目录取图，所以这一步是必须的。
+
+房主可以在 `web/cat-copy.js` 里覆盖任何一只猫（逐字段）：想让它住厨房、
+想换一句招呼语，都不必改插件。
+
+> 兼容：v1 的猫没有 `copy`，它的台词只能由房主写进 `web/cat-copy.js`；
+> `meow plugin add` 装到这种插件会提示一句。v1 仍能装能跑，但不会拿到新能力。
 
 ## 4. 权限：装了会得到什么
 
@@ -237,9 +282,8 @@ fixtures/
    「走 ctx 的插件」的闸门，不是沙箱。同理 `node:child_process` 也能起进程。
    真要收紧得靠容器 + 挂载卷 + seccomp，不在代码这一层。
 3. **`secret:` 尚未接通**：投递器现在从配置解密，不经过插件。
-4. **加一只猫要动仓库里两处人工内容**：`web/cat-copy.js`（房间 / 招呼语 / 自我介绍）
-   与 `web/assets/portraits/<id>.webp`（立绘）。名册派生时缺台词会直接报错，
-   不会静默生成一个不说话的空壳。让插件自带台词需要 apiVersion 2，还没做。
+4. **v1 的猫仍需要房主手写台词**：协议 v1 没有 `copy` 字段，这只猫的房间 / 招呼语
+   只能进 `web/cat-copy.js`；v2 的猫自带，装到哪座小屋都带着（见 §3 的「写一只猫」）。
 5. **没有签名**：装的是谁写的、有没有被换过，只靠 npm 的 integrity 与你自己的判断。
    官方插件发布带 provenance，第三方请自行核对来源。
 6. **一个扫描根**：官方与第三方插件住在同一个目录里，没有分「内置 / 外挂」两档。
@@ -250,7 +294,7 @@ fixtures/
 
 - 包名：`meow-plugin-<name>`，或 `@你的scope/meow-plugin-<name>`（命名只是给人看的约定，
   内核靠清单识别）。
-- `package.json` 里建议带 `"meow": { "apiVersion": 1, "kind": "action" }`，
+- `package.json` 里建议带 `"meow": { "apiVersion": 2, "kind": "action" }`，
   给工具与搜索用；**安装器目前只读 `plugin.json`**。
 - `package.json` 的 `files` 必须包含 `plugin.json`、`action.md`、入口脚本；
   依赖照常写在 `dependencies` 里（安装时会装，但不跑安装脚本）。
@@ -273,5 +317,7 @@ meow doctor --root <那座小屋>
 | 动作 403 | 权限没声明够：核对 `action.md` 的 `io` 与 `plugin.json` 的 `permissions` |
 | 动作被「峰值 RSS」杀掉 | 在 `agent.md` 的 `limits.maxMemoryBytes` 里给够，或分步处理 |
 | 动作连不出去 | `net:` 前缀没匹配上（比较是**前缀**匹配，注意尾斜杠） |
-| 首页看不到我的猫 | `npm run roster` 没跑，或缺 `web/cat-copy.js` 台词 |
+| 首页看不到我的猫 | `npm run roster` 没跑；或插件是 v1、`web/cat-copy.js` 里也没写台词 |
+| 猫被放到错的地方 / 干脆不出现 | `copy.room` 写错（必须是 L/K/D/B/H/S/G） |
+| 立绘是空白 | 插件里的 `portrait.webp` 没复制过去：跑 `npm run roster` |
 | 说不清哪坏了 | `meow doctor --root <房根> --data` |

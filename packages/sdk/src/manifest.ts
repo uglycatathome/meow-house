@@ -1,18 +1,59 @@
 /**
- * 插件契约 v1。**这个文件是第三方唯一的编程面**，改动需走 apiVersion 升版 +
- * 弃用窗口，不允许内核单方面破约。
+ * 插件契约。**这个文件是第三方唯一的编程面**，改动要走 apiVersion 升版 + 弃用窗口，
+ * 不允许内核单方面破约。
+ *
+ * | apiVersion | 状态 | 差别 |
+ * | --- | --- | --- |
+ * | 1 | 弃用中（仍接受） | 猫的「房间 / 招呼语 / 自我介绍」只能由房主在 `web/cat-copy.js` 里写 |
+ * | 2 | 当前 | 猫可以在清单里自带 `copy` 与 `portrait`，装进任何一座小屋都不用改宿主的文件 |
+ *
+ * v1 之所以还在：已经装出去的插件不能因为内核升版就停止工作。但它会拿到一条
+ * 「请升到 v2」的提示——弃用窗口是**可预期**的，不是永久兼容。
  */
 
-export const PLUGIN_API_VERSION = 1;
+export const PLUGIN_API_VERSION = 2;
+
+/** 内核现在**接受**的版本集合。顺序即「从旧到新」，升版时往末尾加，不删。 */
+export const SUPPORTED_PLUGIN_API_VERSIONS = [1, 2] as const;
+
+export type PluginApiVersion = (typeof SUPPORTED_PLUGIN_API_VERSIONS)[number];
 
 /** 四类扩展点。deliverer 二期，其余首期。 */
 export type PluginKind = 'action' | 'agent' | 'panel' | 'deliverer';
+
+/**
+ * 3D 小屋的房间代号（`web/index.html` 的 `roomCodeAt` 与布局共用）。
+ *
+ * 它们是**产品契约的一部分**：写错一个字母，猫会被放到一个不存在的位置上，
+ * 而那时没有任何报错——所以清单校验就在这里拦，别等运行时。
+ */
+export const SCENE_ROOMS = ['L', 'K', 'D', 'B', 'H', 'S', 'G'] as const;
+
+/** L 客厅 / K 厨房 / D 餐厅 / B 卧室 / H 门厅 / S 书房 / G 阳光房 */
+export type SceneRoom = (typeof SCENE_ROOMS)[number];
+
+/**
+ * 猫在 3D 小屋里的自我介绍（apiVersion 2 起可由插件自带）。
+ *
+ * 三样都可以不写，缺省按 `agent.md` 派生：
+ * - `room` 缺省 = 工作间映射出来的场景房间（news-house → D 餐厅……）；
+ * - `greeting` 缺省 = 一句「在忙」的通用招呼；
+ * - `intro` 缺省 = 职业（`cat.role`）。
+ *
+ * 房主仍可在 `web/cat-copy.js` 里覆盖（整条覆盖，不逐字段合并）——
+ * 「我想让这只猫住厨房」是房主的偏好，不该要求作者改插件。
+ */
+export interface PluginCopy {
+  room?: SceneRoom;
+  greeting?: string;
+  intro?: string;
+}
 
 export interface PluginManifest {
   /** 包内唯一 id，建议等于目录名 */
   id: string;
   kind: PluginKind;
-  apiVersion: typeof PLUGIN_API_VERSION;
+  apiVersion: PluginApiVersion;
   version: string;
   name: string;
   description?: string;
@@ -36,6 +77,16 @@ export interface PluginManifest {
   entry?: string;
   /** panel 类的 iframe 页面（相对路径，sandbox 加载） */
   panel?: string;
+  /** 猫在 3D 小屋里的介绍（apiVersion 2，仅 agent） */
+  copy?: PluginCopy;
+  /**
+   * 猫的立绘（apiVersion 2，仅 agent）。**文件名固定 `portrait.webp`**，放在插件目录里。
+   *
+   * 为什么固定名字：首页按扩展名决定 MIME，改名就得同步改 web 的路径约定；
+   * 一个常量比一条“记得同步”的注释可靠。`npm run roster` 会把它复制到
+   * `web/assets/portraits/<id>.webp`——访客零 `/api` 请求的硬规则不允许运行时去插件目录取图。
+   */
+  portrait?: string;
 }
 
 export interface ManifestIssue {
@@ -51,6 +102,7 @@ const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const BREED_PATTERN = /^(@[a-z0-9-]+\/)?[a-z0-9][a-z0-9-]*$/;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const KINDS: readonly PluginKind[] = ['action', 'agent', 'panel', 'deliverer'];
+const PORTRAIT_FILE = 'portrait.webp';
 
 /**
  * 清单校验。刻意不依赖 zod：SDK 要给插件作者装在本地跑，依赖越少越好，
@@ -74,10 +126,14 @@ export function validateManifest(input: unknown): ManifestResult {
     issues.push({ field: 'kind', message: `必须是 ${KINDS.join(' / ')} 之一` });
   }
 
-  if (raw.apiVersion !== PLUGIN_API_VERSION) {
+  const apiVersion = raw.apiVersion;
+  if (
+    typeof apiVersion !== 'number' ||
+    !(SUPPORTED_PLUGIN_API_VERSIONS as readonly number[]).includes(apiVersion)
+  ) {
     issues.push({
       field: 'apiVersion',
-      message: `必须是 ${PLUGIN_API_VERSION}，收到 ${String(raw.apiVersion)}`,
+      message: `必须是 ${SUPPORTED_PLUGIN_API_VERSIONS.join(' 或 ')}，收到 ${String(apiVersion)}（当前版本 ${PLUGIN_API_VERSION}）`,
     });
   }
 
@@ -119,6 +175,86 @@ export function validateManifest(input: unknown): ManifestResult {
     issues.push({ field: 'permissions', message: '每个权限项必须是字符串' });
   }
 
+  checkCopy(raw, kind, apiVersion, issues);
+  checkPortrait(raw, kind, apiVersion, issues);
+
   if (issues.length > 0) return { ok: false, issues };
   return { ok: true, manifest: raw as unknown as PluginManifest };
+}
+
+/** 只有 v2 的 agent 能自带台词；字段本身也逐项校验，别让拼错房间代号悄悄生效。 */
+function checkCopy(
+  raw: Record<string, unknown>,
+  kind: unknown,
+  apiVersion: unknown,
+  issues: ManifestIssue[],
+): void {
+  const copy = raw.copy;
+  if (copy === undefined) return;
+
+  if (kind !== 'agent') {
+    issues.push({ field: 'copy', message: '只有 kind=agent 可以写 copy' });
+    return;
+  }
+  if (apiVersion !== 2) {
+    issues.push({
+      field: 'copy',
+      message: 'copy 需要 apiVersion 2（v1 的猫只能由房主在 web/cat-copy.js 里写台词）',
+    });
+    return;
+  }
+  if (typeof copy !== 'object' || copy === null || Array.isArray(copy)) {
+    issues.push({ field: 'copy', message: '必须是对象：{ room?, greeting?, intro? }' });
+    return;
+  }
+
+  const bag = copy as Record<string, unknown>;
+  const unknownKeys = Object.keys(bag).filter((key) => !['room', 'greeting', 'intro'].includes(key));
+  if (unknownKeys.length > 0) {
+    issues.push({ field: 'copy', message: `不认识的字段：${unknownKeys.join(', ')}` });
+  }
+
+  if (bag.room !== undefined) {
+    if (typeof bag.room !== 'string' || !(SCENE_ROOMS as readonly string[]).includes(bag.room)) {
+      issues.push({
+        field: 'copy.room',
+        message: `必须是场景房间代号之一：${SCENE_ROOMS.join(' / ')}（收到 ${String(bag.room)}）`,
+      });
+    }
+  }
+  for (const key of ['greeting', 'intro'] as const) {
+    const value = bag[key];
+    if (value !== undefined && (typeof value !== 'string' || value.trim().length === 0)) {
+      issues.push({ field: `copy.${key}`, message: '写了就不能是空字符串' });
+    }
+  }
+}
+
+/** 立绘只认固定文件名：首页按扩展名取 MIME，改名就得同步改 web 的路径约定。 */
+function checkPortrait(
+  raw: Record<string, unknown>,
+  kind: unknown,
+  apiVersion: unknown,
+  issues: ManifestIssue[],
+): void {
+  const portrait = raw.portrait;
+  if (portrait === undefined) return;
+
+  if (kind !== 'agent') {
+    issues.push({ field: 'portrait', message: '只有 kind=agent 可以声明立绘' });
+    return;
+  }
+  if (apiVersion !== 2) {
+    issues.push({
+      field: 'portrait',
+      message: 'portrait 需要 apiVersion 2（v1 的猫只能由房主往 web/assets/portraits 放图）',
+    });
+    return;
+  }
+  if (portrait !== PORTRAIT_FILE) {
+    issues.push({
+      field: 'portrait',
+      message: `必须写成 "${PORTRAIT_FILE}"，并把该文件放在插件目录里（收到 ${String(portrait)}）`,
+    });
+  }
 }

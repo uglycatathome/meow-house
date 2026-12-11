@@ -7,168 +7,168 @@
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:9e892b34818682fc1eef6fdf4b29557bc4194e6be8decaf733c642526a2b623c"
+      "hash": "sha256:d1a1b8f425c20c8db06eb25c87845a20956ca3629bbf15fb082765ac628a865b"
     },
     {
       "id": "audit-review",
       "kind": "action",
       "version": "0.1.0",
       "entry": "prompt.md",
-      "hash": "sha256:ad9bf5b2aad7c37002ae2aa9ab521de824b69d5e32260fc7301bf55ec098ea82"
+      "hash": "sha256:5af8edba1bcfe1dac3af839b94024c742b2c73fec228d9171b9f40e57c812c93"
     },
     {
       "id": "audit-scan",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:691349471b38ff49b61a4eac70fdfaf200d532426f3d10ae0e977ee21b5f08e6"
+      "hash": "sha256:9a6b48f078a497200e87af144a7d5ef20212be5767e00cfcdc67963b6706848b"
     },
     {
       "id": "butler-cat",
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:46205a64c6e302233242d7cb6b122cef9d0c037946e35072285b7e791cf2481a"
+      "hash": "sha256:82d6e6eeee4308f9f004428d2e4c4d32a768b2b040df5b30cba9eba96ea26dad"
     },
     {
       "id": "classify",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:af376bb349c2df07635fd672aaafd6fcc4e59a684e2c54663ddae7244ac10a44"
+      "hash": "sha256:136abdd68607c9aa30d3ac8ed29486f07639418826e2dc4492e6dbcde27ba631"
     },
     {
       "id": "dedupe",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:44e2e6b82260b02af2972b309a59a3d62fa010614611fd6ef686f60294666871"
+      "hash": "sha256:d8db047a9109a6b19fa220a523851599084a409b68880897e48f7312216cd8fa"
     },
     {
       "id": "deliver-outbox",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:e5874a13969abaed3f5a6175b00f46006511ea8ae1a161fbd392a6d813e35221"
+      "hash": "sha256:652de2e2e0068a76299f60ac16bd534394d053a6b802e19e2dc9efc53cca9764"
     },
     {
       "id": "denoise",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:56165998b502255b6459269a3b7972627858b3bfffebcc0d6851f6876ad1b479"
+      "hash": "sha256:cb797785fb4591127eed44fbb7b1113912ae187cdcaac6957919d6e68b1f4fde"
     },
     {
       "id": "diagnose",
       "kind": "action",
       "version": "0.1.0",
       "entry": "prompt.md",
-      "hash": "sha256:dec8d850009f94a696f94e775ecf3cd351798272000bb29dca81ba198e8a2223"
+      "hash": "sha256:c265404c7cfb34c7f8200d8db17efbfd5f11690cc5aea55f6493db46db83fbd1"
     },
     {
       "id": "digest-editor",
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:b8f7773b2bef504e2b9c628189bb736a48137f5af4a27a1b825b5b7d5a4d9b4b"
+      "hash": "sha256:583786f52293386f2284e90834980de350ac155ec80fec2f075480cc2a4e8525"
     },
     {
       "id": "doctor-cat",
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:6c9d3c8af7b2e75fb7279e73589f914e28a1140d53cf57e96a94610a7ab980b0"
+      "hash": "sha256:35a97373f4bfab00df67aedcf724daf3039b5c5e5460052e4ea5d08037d60c47"
     },
     {
       "id": "invest-cat",
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:67936e00cb547e0688200c5750c84797b34ae8778343e6077d056b8c8530bcdf"
+      "hash": "sha256:4ad1ebbb2425d693939f12bbef113ad30fbec76e4d5b850a34a31b0236528f51"
     },
     {
       "id": "invest-position",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:4c6d099636c58bc0e0399afda13152bb1d39f7d8668c994dfa21a054aa2b7ced"
+      "hash": "sha256:6546d5f51b126781fdd3c065b2d9d7688699228508af18d827976a44ee3e7a75"
     },
     {
       "id": "invest-regime",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:9e53d6efa2990f3c01b4f03f3a9f3b25ef74ff1613619e2cc38bb575c5c9b8ae"
+      "hash": "sha256:d1defba9bacc66e3d1a7a76690a9e52bbd0a43c376a002eba27a6182153b2f45"
     },
     {
       "id": "news-editor",
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:01cbb4537e8afa6ea810fcf6af3187ba5960785a2f825c2cbb627ea087a2dfc0"
+      "hash": "sha256:86dbbef7c74d6315289665b4e376a5bd2878b2e944bbc527a7a8f5d70568534a"
     },
     {
       "id": "patch",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:24ca2594eaa8c9b8199a9a983780ebda80b16ff2c6c35c8772f746cc2db929bb"
+      "hash": "sha256:7342be041372a7b5efc10c58dfb9654cc0fcc12b1c83c123158a6eafbc5e991d"
     },
     {
       "id": "postcat",
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:cab08ffb806a76ce7983c7a29ef63120b42500f1244d2cbd983a6dac9867860c"
+      "hash": "sha256:4fefad6ac3a3d5f281b0a98c253fbfc8e38d5c7adfd04794be51d24c6cc0316d"
     },
     {
       "id": "propose",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:a9db8e24a531cc20bb81b6a7cb24ad7b1a56915c1183fdc61c70c80f9c471a53"
+      "hash": "sha256:233afce0676d4c22a2b6e826b2c6c0d0b3789884c9b63c79155c3f3af0bb3c74"
     },
     {
       "id": "rss-fetch",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:7d134f3e6721b970aaf421ab78f22b6662ec4548831ef2284d8dace0e8170c2f"
+      "hash": "sha256:790ff5858c09a436afa82a6d6c491117f86fa585d7938083f0f1ae810a8491d9"
     },
     {
       "id": "subs-collect",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:6c09e796125adebdf6cfe1a25c3cc7a00cee884a43db813b63ea6c8359a9393c"
+      "hash": "sha256:85ab5cc1b44c4c632dde526d563149048a72ece81d70f6061588850d52281d1b"
     },
     {
       "id": "subs-enqueue",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:24c6ee1e1d509e77ad7ed4d29683ec4dd3c21c7b31da5271b2fb423109428710"
+      "hash": "sha256:ccb7f2ab1e211838727e9b5642d7d83c997552640d92330c7f20c3e1aed920c9"
     },
     {
       "id": "subs-personalize",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:c52db0072a819f4a86a79ceed0949c7d7aeebf1430ae7eb8fb059fff154ec6fe"
+      "hash": "sha256:03045123cb7c8a4d9ef4ef0af583bd7c75ecb8c43a632d5dff488899553b1d7a"
     },
     {
       "id": "triage",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:a85830d1f3799dbfbc406c7889152c0292727ef308facc63844c0cbf39ddf08f"
+      "hash": "sha256:f720e018069f50063a754115d37ee78965a01dd8131655dcd434c26ce6d7e12f"
     },
     {
       "id": "weekly-enqueue",
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:b5a6d7633c5c61f890e2c5420249f24b5da3d0c6c807bfbb8f62c2826c23dadf"
+      "hash": "sha256:3fedabbfbf4ef3c9f93669875612c0378f1c5910aa7fd5781667bcb578951f9a"
     }
   ]
 }

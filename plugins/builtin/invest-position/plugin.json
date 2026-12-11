@@ -1,7 +1,7 @@
 {
   "id": "invest-position",
   "kind": "action",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "发布仓位建议",
   "description": "读取周频仓位快照（权益/红利低波/债券三腿），发布到内部原料频道；数字由规则算出，action 不改数",

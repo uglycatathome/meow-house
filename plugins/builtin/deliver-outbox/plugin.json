@@ -1,7 +1,7 @@
 {
   "id": "deliver-outbox",
   "kind": "action",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "发送待发日报",
   "description": "逐个发送 outbox 中的待发批次，失败重试三次",

@@ -1,7 +1,7 @@
 {
   "id": "patch",
   "kind": "action",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "开方修复",
   "description": "生成文件级修改并提交自动修复",

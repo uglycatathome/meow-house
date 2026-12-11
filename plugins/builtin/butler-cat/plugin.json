@@ -1,7 +1,7 @@
 {
   "id": "butler-cat",
   "kind": "agent",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "缅因",
   "description": "管家 · 缅因",
@@ -9,5 +9,10 @@
   "permissions": [
     "ai:call"
   ],
-  "entry": "agent.md"
+  "entry": "agent.md",
+  "copy": {
+    "room": "L",
+    "greeting": "钥匙在我这儿。屋里都看过了，就等你一句话。",
+    "intro": "我是管家。每周一 10:00 把屋子巡一遍：另外五只猫的配置、动作库、最近的日志逐项对；发现该修的就写成一份方案递给你，不擅自改配置。平时屋子安静，就是我在门口守着。"
+  }
 }

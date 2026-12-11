@@ -1,6 +1,6 @@
 {
   "name": "@meow-house/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "meow-house 插件唯一编程面：类型、清单校验、宿主 HTTP 客户端",

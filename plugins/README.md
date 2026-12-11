@@ -47,7 +47,7 @@ plugins/builtin/
 {
   "id": "tabby",
   "kind": "agent",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "虎斑猫",
   "breed": "tabby",
@@ -75,8 +75,8 @@ npm run manifests:check   # 只校验（CI 与测试用，有漂移就非零退�
 
 | 文件 | 管什么 | 谁在读 |
 | --- | --- | --- |
-| `plugin.json` | 身份（id/kind/apiVersion/version/name/breed）+ 入口 + 能力声明 | 安装器、`plugins.lock.json`、第三方分发 |
-| `action.md` / `agent.md` | 运行行为：room / params / io / ai / triggers / script / prompt | 内核解析动作与猫（P2 未改动这条路径） |
+| `plugin.json` | 身份（id/kind/apiVersion/version/name/breed）+ 入口 + 能力声明 + 猫的自我介绍（`copy`） | 安装器、`plugins.lock.json`、名册、第三方分发 |
+| `action.md` / `agent.md` | 运行行为：room / params / io / ai / triggers / script / prompt / copy | 内核解析动作与猫（P2 未改动这条路径） |
 
 理由很直白：清单是「安装时给用户看的授权清单」，它说谎比没有更糟。参数、频道、
 提示词都只写在 `action.md` 里，清单再由它推出来，两边就不可能对不上——
@@ -92,6 +92,9 @@ npm run manifests:check   # 只校验（CI 与测试用，有漂移就非零退�
 - 品种唯一性由名册在加载期检查：同一个 slug 装第二只，后来者被拒并记
   「品种 tabby 已被 xxx 占用」。**只对声明了 `breed` 的插件生效**——老目录里的
   中文品种只是展示名，拿它当键会把「两只猫都写着短毛」误判成重复品种。
+- `copy`（房间 / 招呼语 / 自我介绍）由 `agent.md` 的 `copy` 块派生进清单（apiVersion 2）。
+  台词跟着插件走：换一座小屋不用房主再写一遍。`web/cat-copy.js` 现在是**可选的覆盖表**——
+  房主想改哪条写哪条，没写的用插件自带的。
 
 ### 权限字符串怎么来的
 

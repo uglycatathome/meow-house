@@ -3,6 +3,33 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；
 版本号走 semver，插件协议版本是另一个数字（`apiVersion`）。
 
+## 0.2.0 — 2026-12-11
+
+插件协议升到 **v2**：猫的自我介绍跟着插件走，加一只猫不再需要改宿主的文件。
+
+### 插件协议 v2
+
+- 清单新增 `copy`（`room` / `greeting` / `intro`）与 `portrait`（固定 `portrait.webp`），
+  仅 `kind: agent` 且 `apiVersion: 2` 可用；房间代号按 3D 场景（`L/K/D/B/H/S/G`）校验。
+- **v1 仍然接受**（弃用窗口）：v1 的猫没有 `copy`，台词只能由房主写进 `web/cat-copy.js`；
+  `meow plugin add` 装到 v1 的猫会提示一句，不拦安装。
+- 内置六只猫的台词从 `web/cat-copy.js` 迁进各自 `agent.md` 的 `copy` 块，
+  由生成器派生进 `plugin.json`（同时把 24 份清单的 `apiVersion` 提到 2）。
+
+### 名册与立绘
+
+- 内容来源分三层：`web/cat-copy.js` 覆盖（逐字段）> 插件自带的 `copy` > 派生默认。
+- `npm run roster` 把插件里的 `portrait.webp` 复制到 `web/assets/portraits/<id>.webp`
+  （访客零 `/api` 请求，首页只能读静态资源）。
+- `buildRoster` 分 strict / loose 两档：仓库门禁严格（缺台词、缺立绘、覆盖表里留着已删的猫都报错），
+  部署时宽松（只警告）——卷上只装第三方插件是正常状态，不该让部署失败。
+- `web/cat-copy.js` 现在是**空的可选覆盖表**：房主想改哪条写哪条。
+
+### 其它
+
+- `roster.json` 的 `apiVersion` 跟协议走（1 → 2）；`roster.js` 内容不变。
+- 包版本 0.2.0；SDK / 内核 / CLI 同步。
+
 ## 0.1.0 — 2026-12-11
 
 第一个可以给别人用的版本。内核、SDK、CLI、模板与文档都能发布。

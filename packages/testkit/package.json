@@ -1,6 +1,6 @@
 {
   "name": "@meow-house/testkit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "meow-house 插件开发期工具：假宿主、契约测试、fixture 校验",
@@ -14,7 +14,7 @@
     "dist"
   ],
   "dependencies": {
-    "@meow-house/sdk": "^0.1.0"
+    "@meow-house/sdk": "^0.2.0"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

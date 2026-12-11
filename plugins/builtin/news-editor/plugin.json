@@ -1,7 +1,7 @@
 {
   "id": "news-editor",
   "kind": "agent",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "狸花",
   "description": "记者 · 狸花",
@@ -26,5 +26,10 @@
     "data:write:{{channelPrefix}}-topic",
     "data:write:{{channelPrefix}}-life"
   ],
-  "entry": "agent.md"
+  "entry": "agent.md",
+  "copy": {
+    "room": "D",
+    "greeting": "刚回来，爪子还带着墨。有事快说，我四点还得再出门一趟。",
+    "intro": "我是记者。每天 04:00 出门把四十多个新闻源翻一遍，按投资、创业、副业、职业、选题、惠民六类归档，只留标题和链接、不搬人家正文；09:30 和 17:00 再各跑一趟，免得早上的条目被源站挤出列表。挑出来的料交给主编。"
+  }
 }

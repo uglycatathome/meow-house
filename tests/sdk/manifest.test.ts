@@ -59,9 +59,63 @@ describe('validateManifest', () => {
     expect(result.ok).toBe(false);
   });
 
-  it('拒绝错误的 apiVersion', () => {
+  it('接受当前协议版本 v2', () => {
     const result = validateManifest({ ...validAgent, apiVersion: 2 });
+    expect(result.ok).toBe(true);
+  });
+
+  it('仍然接受 v1（弃用窗口：已装出去的插件不能因为内核升版就罢工）', () => {
+    const result = validateManifest({ ...validAgent, apiVersion: 1 });
+    expect(result.ok).toBe(true);
+  });
+
+  it('拒绝不认识的 apiVersion', () => {
+    const result = validateManifest({ ...validAgent, apiVersion: 3 });
     expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.some((issue) => issue.field === 'apiVersion')).toBe(true);
+  });
+
+  it('v2 的猫可以自带台词，房间代号必须是场景里的那几个', () => {
+    const ok = validateManifest({
+      ...validAgent,
+      apiVersion: 2,
+      copy: { room: 'K', greeting: '在煮咖啡。', intro: '我是厨房里的那只。' },
+    });
+    expect(ok.ok).toBe(true);
+
+    const badRoom = validateManifest({ ...validAgent, apiVersion: 2, copy: { room: 'Z' } });
+    expect(badRoom.ok).toBe(false);
+    if (!badRoom.ok) expect(badRoom.issues.some((issue) => issue.field === 'copy.room')).toBe(true);
+
+    const unknownKey = validateManifest({ ...validAgent, apiVersion: 2, copy: { shout: '喵' } });
+    expect(unknownKey.ok).toBe(false);
+  });
+
+  it('v1 不能写 copy（那时候台词只能由房主写）', () => {
+    const result = validateManifest({ ...validAgent, apiVersion: 1, copy: { greeting: '喵' } });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.some((issue) => issue.field === 'copy')).toBe(true);
+  });
+
+  it('copy 只属于猫，动作写 copy 是类别混乱', () => {
+    const result = validateManifest({
+      id: 'rss-fetch',
+      kind: 'action',
+      apiVersion: 2,
+      version: '0.1.0',
+      name: '抓 RSS',
+      permissions: [],
+      copy: { greeting: '喵' },
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it('立绘只认固定文件名 portrait.webp（首页按扩展名取 MIME）', () => {
+    const ok = validateManifest({ ...validAgent, apiVersion: 2, portrait: 'portrait.webp' });
+    expect(ok.ok).toBe(true);
+
+    const renamed = validateManifest({ ...validAgent, apiVersion: 2, portrait: 'assets/cat.png' });
+    expect(renamed.ok).toBe(false);
   });
 
   it('拒绝非 kebab-case 的 id', () => {

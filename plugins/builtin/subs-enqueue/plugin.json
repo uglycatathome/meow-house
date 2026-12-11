@@ -1,7 +1,7 @@
 {
   "id": "subs-enqueue",
   "kind": "action",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "日报入队",
   "description": "渲染 Markdown 写入 outbox，按日期与用户名幂等",

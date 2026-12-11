@@ -20,6 +20,7 @@ import { access, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actionSchema, agentSchema } from '../packages/core/src/agents/schema.ts';
+import { PLUGIN_API_VERSION, type PluginCopy } from '../packages/sdk/src/index.ts';
 import type { ActionMeta, AgentMetaV3 } from '../packages/core/src/agents/types.ts';
 import { readMd } from '../packages/core/src/lib/mdFile.ts';
 import { validateManifest, type PluginManifest } from '../packages/sdk/src/manifest.ts';
@@ -104,7 +105,7 @@ export function actionManifestFor(meta: ActionMeta, sourceText: string): PluginM
   return {
     id: meta.id,
     kind: 'action',
-    apiVersion: 1,
+    apiVersion: PLUGIN_API_VERSION,
     version: BUILTIN_VERSION,
     name: meta.name,
     ...(meta.description ? { description: meta.description } : {}),
@@ -140,16 +141,18 @@ export function agentManifestFor(
     if (!used) throw new Error(`agent ${meta.id} 引用了不存在的 action ${instance.id}`);
     permissions.push(...used);
   }
+  const copy: PluginCopy | undefined = meta.copy;
   return {
     id: meta.id,
     kind: 'agent',
-    apiVersion: 1,
+    apiVersion: PLUGIN_API_VERSION,
     version: BUILTIN_VERSION,
     name: meta.cat.name,
     description: `${meta.cat.role} · ${meta.cat.breed}`,
     breed,
     permissions: [...new Set(permissions)],
     entry: 'agent.md',
+    ...(copy ? { copy } : {}),
   };
 }
 

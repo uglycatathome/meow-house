@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "apiVersion": 1,
+  "apiVersion": 2,
   "cats": [
     {
       "id": "butler-cat",

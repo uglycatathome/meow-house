@@ -6,7 +6,8 @@
 最后把成果摆在你家门口。内核只做六件事——定时、存取、投递、调模型、记账、验权限；
 猫和它们的技能都是插件，谁写的都行，插上就用，拔了不影响别人。
 
-> 状态：**v0.1.0 首发**。内核、SDK、CLI、模板与文档都可发布；插件协议 `apiVersion: 1`。
+> 状态：**v0.2.0**。内核、SDK、CLI、模板与文档都可发布；插件协议 `apiVersion: 2`
+> （`1` 仍接受，弃用中）。
 > 每个动作跑在独立子进程里，`net:` 与 `memory` 都是真闸门；插件目录可以挂到卷上，
 > 3D 首页的名册由插件派生、访客零 `/api` 请求。
 > 想写插件请直接看 **[docs/plugin-guide.md](docs/plugin-guide.md)**。
@@ -78,7 +79,9 @@ meow doctor --root /path/to/house --data
 插件目录下各 `agent.md` + `plugin.json` 派生：
 
 - 机器知道的（id / 名字 / 职业 / 品种 / 主色 / 立绘 / 动作 / 排班）→ 自动派生；
-- 只有人知道的（站在哪个房间、怎么打招呼、怎么介绍自己）→ `web/cat-copy.js`。
+- **猫自己知道的**（站在哪个房间、怎么打招呼、怎么介绍自己）→ 插件 `plugin.json` 的
+  `copy`，立绘用插件目录里的 `portrait.webp`（派生时复制进 `web/assets/portraits/`）；
+- **房主的偏好**（想让它住厨房、想换句招呼语）→ `web/cat-copy.js`，可选、逐字段覆盖。
 
 改完插件或台词记得重跑，`npm run roster:check`（已进 `npm run check`）会拦住忘了跑的情况。
 

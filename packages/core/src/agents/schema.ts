@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SCENE_ROOMS } from '@meow-house/sdk';
 
 /**
  * 猫与 action 的定义校验。
@@ -105,6 +106,23 @@ export const agentSchema = z.object({
       }),
     )
     .min(1),
+  /**
+   * 猫在 3D 小屋里的自我介绍（apiVersion 2 起由插件自带，见 SDK 的 PluginCopy）。
+   * 写在这里而不是 `web/cat-copy.js`：一只猫的自我介绍属于它自己，
+   * 换一座小屋就该跟着走，而不是要求房主改宿主的文件。
+   */
+  copy: z
+    .object({
+      room: z
+        .string()
+        .refine((value) => (SCENE_ROOMS as readonly string[]).includes(value), {
+          message: `必须是场景房间代号之一：${SCENE_ROOMS.join(' / ')}`,
+        })
+        .optional(),
+      greeting: z.string().min(1).optional(),
+      intro: z.string().min(1).optional(),
+    })
+    .optional(),
   capabilities: z
     .object({
       inspectAgents: z.array(z.string()).optional(),

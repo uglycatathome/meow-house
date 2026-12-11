@@ -1,7 +1,7 @@
 {
   "id": "digest-editor",
   "kind": "agent",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "英短",
   "description": "主编 · 英短",
@@ -17,5 +17,10 @@
     "outbox:write",
     "outbox:read"
   ],
-  "entry": "agent.md"
+  "entry": "agent.md",
+  "copy": {
+    "room": "D",
+    "greeting": "（把报纸放下，扶了扶眼镜）今天能上桌的，就一条。",
+    "intro": "我是主编。04:30 从记者叼回来的标题里挑今天值得看的那一条——默认 1 条、最多 3 条，宁缺毋滥；再按订阅者的身份写一句能直接照做的建议。一天就这一班，实在没料也会说一句，不让订阅者以为我停了。"
+  }
 }

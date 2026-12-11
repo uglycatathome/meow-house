@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { PLUGIN_API_VERSION } from '@meow-house/sdk';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { agentSchema } from '../agents/schema.js';
@@ -24,11 +25,15 @@ import { readPluginManifest } from './manifests.js';
  * `npm run roster:check` 逐字比对——手改任何一份都会红。
  */
 
+/**
+ * 覆盖表的一条。**每个字段都可选**——覆盖是逐字段的：只想换一句招呼语，
+ * 就只写 greeting，房间与介绍仍用插件自带的。要求写全三样，等于强迫房主抄一遍插件。
+ */
 export interface RosterCopyEntry {
-  /** 3D 场景房间代号：L 客厅 / K 厨房 / D 餐厅 / S 书房 / G 阳光房 / H 门厅 */
-  room: string;
-  greeting: string;
-  intro: string;
+  /** 3D 场景房间代号：L 客厅 / K 厨房 / D 餐厅 / B 卧室 / H 门厅 / S 书房 / G 阳光房 */
+  room?: string;
+  greeting?: string;
+  intro?: string;
 }
 
 /** 人工文案表：只放「机器不知道」的那几项，按 agent id 索引。 */
@@ -67,14 +72,47 @@ function scheduleOf(agent: AgentMetaV3): string[] {
   return out;
 }
 
+export interface RosterOptions {
+  /**
+   * 严格模式：缺台词、缺立绘、覆盖表里留着已删的猫，都**报错**。
+   * 仓库门禁（`roster:check`）用它；部署时派生名册用宽松模式——
+   * 卷上只装了第三方插件、宿主仓库里那六条覆盖还在，那不该让部署失败。
+   */
+  strict?: boolean;
+  /** 警告出口（宽松模式下缺台词/缺图、覆盖表里的死条目都从这里出去） */
+  onWarn?: (message: string) => void;
+  /** `web/assets/portraits` 目录；给了就顺带校验立绘图在不在 */
+  portraitsDir?: string;
+}
+
 /**
  * 扫插件目录，派生出名册。
  *
- * 只认 `kind: agent` 的插件；动作插件跳过。**缺文案就报错，不静默降级**——
- * 一只猫没有台词，首页上就是一个不说话的空壳，这种"能跑但看着像坏了"的状态
- * 比构建失败更难查。所以新增一只猫必须同时在 `web/cat-copy.js` 里补一句。
+ * 只认 `kind: agent` 的插件，动作插件跳过。三样内容的来源有明确优先级：
+ *
+ * | 字段 | 优先级 |
+ * | --- | --- |
+ * | 房间 / 招呼语 / 自我介绍 | `web/cat-copy.js` 覆盖 > 插件 `plugin.json` 的 `copy` > 派生默认 |
+ * | 名字 / 职业 / 品种 / 主色 / 动作 / 排班 | `agent.md` + `plugin.json`（没有第二份） |
+ * | 立绘 | 插件目录的 `portrait.webp`（由 `npm run roster` 复制到 `web/assets/portraits/<id>.webp`） |
+ *
+ * 为什么覆盖表仍然存在：房主想「让这只猫住厨房」不该要求作者改插件。
+ * 覆盖是**逐字段**的：表里只写 greeting，房间与介绍仍用插件自带的。
  */
-export async function buildRoster(pluginsDir: string, copy: RosterCopy): Promise<Roster> {
+export async function buildRoster(
+  pluginsDir: string,
+  copy: RosterCopy,
+  options: RosterOptions = {},
+): Promise<Roster> {
+  const strict = options.strict ?? false;
+  const warn = options.onWarn ?? (() => undefined);
+
+  /** 严格模式报错、宽松模式警告：同一件事在两种场景下的处置本来就不同。 */
+  const complain = (message: string): void => {
+    if (strict) throw new Error(message);
+    warn(message);
+  };
+
   const entries = await readdir(pluginsDir, { withFileTypes: true }).catch(() => {
     throw new Error(`插件目录不存在：${pluginsDir}`);
   });
@@ -105,12 +143,29 @@ export async function buildRoster(pluginsDir: string, copy: RosterCopy): Promise
     if (agent.id !== entry.name) {
       throw new Error(`${entry.name}: agent.md 里的 id 是 ${agent.id}，与目录名不一致`);
     }
-    const copyEntry = copy[agent.id];
-    if (!copyEntry) {
-      throw new Error(
-        `插件 ${agent.id} 是一只猫，但 web/cat-copy.js 里没有它的台词（room/greeting/intro）。` +
-          '新增猫时一起补上，否则首页会出现一只不说话的空壳。',
+    const override = copy[agent.id];
+    const own = read.manifest?.copy;
+    const ownCopy = Boolean(own?.greeting ?? own?.intro);
+    if (!override?.greeting && !own?.greeting) {
+      complain(
+        `插件 ${agent.id} 没有自带台词（plugin.json 的 copy），web/cat-copy.js 里也没覆盖。` +
+          'v2 的猫请把 greeting/intro 写进 agent.md 的 copy 块；v1 的猫只能由房主在这里补一条。',
       );
+    }
+    if (read.manifest?.portrait) {
+      const file = path.join(dir, read.manifest.portrait);
+      if (!existsSync(file)) {
+        complain(`插件 ${agent.id} 声明了 ${read.manifest.portrait}，但插件目录里没有这个文件`);
+      }
+    }
+    if (options.portraitsDir) {
+      const shipped = path.join(options.portraitsDir, `${agent.id}.webp`);
+      if (!existsSync(shipped)) {
+        complain(
+          `首页缺 ${path.relative(process.cwd(), shipped)}：` +
+            '插件里没给 portrait.webp，web/assets/portraits 里也没有同名图。',
+        );
+      }
     }
     seen.add(agent.id);
     cats.push({
@@ -119,24 +174,45 @@ export async function buildRoster(pluginsDir: string, copy: RosterCopy): Promise
       role: agent.cat.role,
       breed: agent.cat.breed,
       breedSlug: read.manifest?.breed ?? null,
-      room: copyEntry.room,
+      room: override?.room ?? own?.room ?? 'L',
       tint: agent.cat.palette.coat,
       portrait: agent.id,
-      greeting: copyEntry.greeting,
-      intro: copyEntry.intro,
+      greeting: override?.greeting ?? own?.greeting ?? `${agent.cat.name}正忙着，晚点再来。`,
+      intro: override?.intro ?? own?.intro ?? `${agent.cat.role}。`,
       actions: agent.actions.map((instance) => instance.id),
       schedule: scheduleOf(agent),
     });
   }
 
-  // 文案表里多出来的 id = 插件被删/改名之后没清掉的人工内容。
-  // 留着它不会报错，但下次加猫时没人知道这一条是死的——所以这里直接点破。
+  // 覆盖表里多出来的 id = 插件被删/改名之后没清掉的内容。
+  // 留着它不影响首页，但下次加猫时没人知道这一条是死的——仓库里要清掉，部署时只警告。
   const orphans = Object.keys(copy).filter((id) => !seen.has(id));
   if (orphans.length > 0) {
-    throw new Error(`web/cat-copy.js 里有已不存在的猫：${orphans.join(', ')}（插件删了就把台词一起删）`);
+    complain(`web/cat-copy.js 里有已不存在的猫：${orphans.join(', ')}（插件删了就把覆盖一起删）`);
   }
 
-  return { schema: 1, apiVersion: 1, cats };
+  return { schema: 1, apiVersion: PLUGIN_API_VERSION, cats };
+}
+
+/** 插件自带的立绘：只有声明了 `portrait` 的插件才有。复制到 web 由 `npm run roster` 做。 */
+export interface PortraitSource {
+  id: string;
+  file: string;
+}
+
+export async function portraitSources(pluginsDir: string): Promise<PortraitSource[]> {
+  const entries = await readdir(pluginsDir, { withFileTypes: true }).catch(() => []);
+  const out: PortraitSource[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+    const read = await readPluginManifest(path.join(pluginsDir, entry.name));
+    if (!read.manifest?.portrait) continue;
+    out.push({
+      id: read.manifest.id,
+      file: path.join(pluginsDir, entry.name, read.manifest.portrait),
+    });
+  }
+  return out;
 }
 
 /** `web/roster.json`：给 `/api/roster` 与排障用，纯数据。 */

@@ -1,6 +1,6 @@
 {
   "name": "@meow-house/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "meow-house 命令行：脚手架、本地调试、插件安装、打包",
@@ -20,7 +20,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "dependencies": {
-    "@meow-house/sdk": "^0.1.0"
+    "@meow-house/sdk": "^0.2.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

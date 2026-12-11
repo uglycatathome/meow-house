@@ -1,7 +1,7 @@
 {
   "id": "denoise",
   "kind": "action",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "去噪",
   "description": "删除广告、模板化与低信息量条目",

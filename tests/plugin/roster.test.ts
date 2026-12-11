@@ -1,13 +1,17 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import {
   buildRoster,
+  portraitSources,
   renderRosterJson,
   renderRosterModule,
   type RosterCopy,
 } from '../../packages/core/src/plugins/roster.ts';
+import { syncPortraits } from '../../scripts/build-roster.ts';
+import { install } from '../../packages/cli/src/install.ts';
+import { cleanupTempDirs, makeTempDir } from '../core/helpers.ts';
 
 /**
  * 名册静态化（P5，DEV-PLAN §3.6 第 1 条）的门禁。
@@ -24,6 +28,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../..');
 const WEB = path.join(repoRoot, 'web');
 const PLUGINS = path.join(repoRoot, 'plugins', 'builtin');
+
+afterAll(cleanupTempDirs);
 
 async function loadCopy(): Promise<RosterCopy> {
   const module = (await import(pathToFileURL(path.join(WEB, 'cat-copy.js')).href)) as { CAT_COPY?: RosterCopy };
@@ -84,16 +90,195 @@ describe('web 名册与插件定义一致', () => {
     expect(module.profileFor('没有这只猫')).toBeUndefined();
   });
 
-  it('新增猫却没写台词：派生直接报错，不静默给一个空壳条目', async () => {
+  it('六只猫的台词确实进了清单（迁移之后 web/cat-copy.js 是空的）', async () => {
     const copy = await loadCopy();
-    const withoutPostcat: RosterCopy = { ...copy };
-    delete withoutPostcat.postcat;
-    await expect(buildRoster(PLUGINS, withoutPostcat)).rejects.toThrow(/web\/cat-copy\.js 里没有它的台词/);
+    expect(Object.keys(copy)).toEqual([]);
+    for (const id of ['butler-cat', 'digest-editor', 'doctor-cat', 'invest-cat', 'news-editor', 'postcat']) {
+      const manifest = JSON.parse(await readFile(path.join(PLUGINS, id, 'plugin.json'), 'utf8')) as {
+        apiVersion?: number;
+        copy?: { room?: string; greeting?: string; intro?: string };
+      };
+      expect(manifest.apiVersion).toBe(2);
+      expect(manifest.copy?.room).toMatch(/^[LKDBSHG]$/);
+      expect((manifest.copy?.greeting ?? '').length).toBeGreaterThan(0);
+      expect((manifest.copy?.intro ?? '').length).toBeGreaterThan(20);
+    }
+  });
+});
+
+/**
+ * 协议 v2 的分层：插件自带 → 房主覆盖 → 派生默认。
+ *
+ * 这三层各自都有「写错了会怎样」的答案，所以用夹具逐一验：
+ * 缺台词在仓库门禁里必须报错（不能生成一个不说话的空壳），部署时只警告（卷上只有
+ * 第三方插件是正常状态）；覆盖是逐字段的；立绘声明了就必须真有那个文件。
+ */
+describe('名册的 strict / loose 与覆盖优先级', () => {
+  async function catFixture(options: {
+    id: string;
+    apiVersion?: 1 | 2;
+    copy?: { room?: string; greeting?: string; intro?: string };
+    portrait?: boolean;
+  }): Promise<string> {
+    const root = await makeTempDir('meow-roster-');
+    const dir = path.join(root, options.id);
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, 'agent.md'),
+      [
+        '---',
+        'schema: 3',
+        `id: ${options.id}`,
+        'cat: { name: 测试猫, role: 测试角色, breed: 三花, palette: { coat: "#c9a227", accent: "#8b5e34" } }',
+        'triggers: [{ manual: true }]',
+        'limits: { timeoutSec: 60, retries: 0, maxConcurrent: 1, misfire: skip }',
+        'ai: { provider: p, model: m, temperature: 0 }',
+        'io: { read: [], write: [] }',
+        'actions: [{ id: noop, mode: reference, params: {} }]',
+        '---',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    await writeFile(
+      path.join(dir, 'plugin.json'),
+      JSON.stringify(
+        {
+          id: options.id,
+          kind: 'agent',
+          apiVersion: options.apiVersion ?? 2,
+          version: '0.1.0',
+          name: '测试猫',
+          breed: 'calico',
+          entry: 'agent.md',
+          permissions: [],
+          ...(options.copy ? { copy: options.copy } : {}),
+          ...(options.portrait ? { portrait: 'portrait.webp' } : {}),
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    if (options.portrait) await writeFile(path.join(dir, 'portrait.webp'), Buffer.from('fake-webp'), 'utf8');
+    return path.dirname(dir);
+  }
+
+  it('仓库门禁（strict）：缺台词直接报错，不生成不说话的空壳', async () => {
+    const plugins = await catFixture({ id: 'mute-cat', apiVersion: 1 });
+    await expect(buildRoster(plugins, {}, { strict: true })).rejects.toThrow(/没有自带台词/);
   });
 
-  it('台词表里留着已删掉的猫：也报错（提示把死掉的那条一起删）', async () => {
-    const copy = await loadCopy();
-    const withGhost: RosterCopy = { ...copy, 'ghost-cat': { room: 'L', greeting: '喵', intro: '我是一只不存在的猫。' } };
-    await expect(buildRoster(PLUGINS, withGhost)).rejects.toThrow(/已不存在的猫：ghost-cat/);
+  it('部署（loose）：缺台词降级并警告，名册仍然可用', async () => {
+    const plugins = await catFixture({ id: 'mute-cat', apiVersion: 1 });
+    const warnings: string[] = [];
+    const roster = await buildRoster(plugins, {}, { onWarn: (line) => warnings.push(line) });
+    expect(roster.cats).toHaveLength(1);
+    expect(roster.cats[0]?.greeting).toContain('正忙着');
+    expect(roster.cats[0]?.intro).toBe('测试角色。');
+    expect(roster.cats[0]?.room).toBe('L');
+    expect(warnings.some((line) => line.includes('没有自带台词'))).toBe(true);
+  });
+
+  it('覆盖逐字段生效：只改 greeting，房间与介绍仍用插件自带的', async () => {
+    const plugins = await catFixture({
+      id: 'own-cat',
+      copy: { room: 'K', greeting: '插件写的招呼', intro: '插件写的介绍' },
+    });
+    const roster = await buildRoster(plugins, { 'own-cat': { greeting: '房主改的招呼' } });
+    expect(roster.cats[0]).toMatchObject({
+      room: 'K',
+      greeting: '房主改的招呼',
+      intro: '插件写的介绍',
+    });
+  });
+
+  it('覆盖表里留着已删的猫：strict 报错、loose 只警告', async () => {
+    const plugins = await catFixture({ id: 'own-cat', copy: { greeting: '喵', intro: '介绍' } });
+    const copy: RosterCopy = { 'ghost-cat': { greeting: '我早就不在了' } };
+    await expect(buildRoster(plugins, copy, { strict: true })).rejects.toThrow(/已不存在的猫：ghost-cat/);
+
+    const warnings: string[] = [];
+    await buildRoster(plugins, copy, { onWarn: (line) => warnings.push(line) });
+    expect(warnings.some((line) => line.includes('ghost-cat'))).toBe(true);
+  });
+
+  it('声明了立绘却没有那个文件：strict 报错；有了就进 portraitSources', async () => {
+    const broken = await catFixture({ id: 'no-portrait-cat', copy: { greeting: '喵', intro: '介绍' }, portrait: false });
+    // 手动写上 portrait 声明但不给文件
+    const manifestPath = path.join(broken, 'no-portrait-cat', 'plugin.json');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, portrait: 'portrait.webp' }, null, 2), 'utf8');
+    await expect(buildRoster(broken, {}, { strict: true })).rejects.toThrow(/没有这个文件/);
+
+    const good = await catFixture({
+      id: 'with-portrait-cat',
+      copy: { greeting: '喵', intro: '介绍' },
+      portrait: true,
+    });
+    const sources = await portraitSources(good);
+    expect(sources).toEqual([
+      { id: 'with-portrait-cat', file: path.join(good, 'with-portrait-cat', 'portrait.webp') },
+    ]);
+  });
+
+  it('npm run roster 把插件立绘复制进 web/assets/portraits，内容一样就不重写', async () => {
+    const plugins = await catFixture({
+      id: 'pic-cat',
+      copy: { greeting: '喵', intro: '介绍' },
+      portrait: true,
+    });
+    const portraits = await makeTempDir('meow-portraits-copy-');
+
+    const first = await syncPortraits(plugins, portraits, 'write');
+    expect(first.copied).toEqual(['pic-cat']);
+    expect(await readFile(path.join(portraits, 'pic-cat.webp'), 'utf8')).toBe('fake-webp');
+
+    // 第二次不该再写盘（避免每次部署都动 mtime）
+    const second = await syncPortraits(plugins, portraits, 'write');
+    expect(second.copied).toEqual([]);
+
+    // 图被换掉之后，--check 模式要报出来
+    await writeFile(path.join(portraits, 'pic-cat.webp'), 'other-bytes', 'utf8');
+    const check = await syncPortraits(plugins, portraits, 'check');
+    expect(check.drift.some((line) => line.includes('不一致'))).toBe(true);
+  });
+
+  it('第三方猫装进一座小屋就能进名册：不用改宿主的任何文件（v2 的正题）', async () => {
+    const plugins = await catFixture({
+      id: 'calico-cat',
+      copy: { room: 'K', greeting: '锅还热着，先说事。', intro: '我是厨房里的那只，早餐前把新闻分好。' },
+      portrait: true,
+    });
+    const house = await makeTempDir('meow-third-house-');
+    await install(path.join(plugins, 'calico-cat'), {
+      root: house,
+      yes: true,
+      noDeps: true,
+      log: () => undefined,
+    });
+
+    // 名册只看插件目录 + 一个空着的覆盖表（等价于房主什么也没写）
+    const installed = path.join(house, 'plugins', 'builtin');
+    const portraits = await makeTempDir('meow-third-portraits-');
+    await syncPortraits(installed, portraits, 'write');
+    const roster = await buildRoster(installed, {}, { strict: true, portraitsDir: portraits });
+
+    expect(roster.cats).toHaveLength(1);
+    expect(roster.cats[0]).toMatchObject({
+      id: 'calico-cat',
+      room: 'K',
+      greeting: '锅还热着，先说事。',
+      portrait: 'calico-cat',
+    });
+    expect(await readFile(path.join(portraits, 'calico-cat.webp'), 'utf8')).toBe('fake-webp');
+  });
+
+  it('strict 会检查 web/assets/portraits 里到底有没有图', async () => {
+    const plugins = await catFixture({ id: 'pic-cat', copy: { greeting: '喵', intro: '介绍' }, portrait: true });
+    const emptyPortraits = await makeTempDir('meow-portraits-');
+    await expect(
+      buildRoster(plugins, {}, { strict: true, portraitsDir: emptyPortraits }),
+    ).rejects.toThrow(/首页缺/);
   });
 });

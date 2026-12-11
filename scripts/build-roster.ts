@@ -18,11 +18,12 @@
  * **它不是构建镜像的一部分**：插件目录挂在卷上，改完插件跑一次本脚本即可生效，
  * 不需要重建镜像——这正是 P5「不重建镜像即生效」的落点。
  */
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   buildRoster,
+  portraitSources,
   renderRosterJson,
   renderRosterModule,
   type RosterCopy,
@@ -34,6 +35,7 @@ const WEB = path.join(repoRoot, 'web');
 const JSON_PATH = path.join(WEB, 'roster.json');
 const MODULE_PATH = path.join(WEB, 'roster.js');
 const COPY_PATH = path.join(WEB, 'cat-copy.js');
+const PORTRAITS = path.join(WEB, 'assets', 'portraits');
 
 async function loadCopy(): Promise<RosterCopy> {
   // 人工文案是 ESM（浏览器直接跑），这里动态 import：不改 web/ 的写法，也不给它套类型
@@ -42,26 +44,83 @@ async function loadCopy(): Promise<RosterCopy> {
   return module.CAT_COPY;
 }
 
+/**
+ * 把插件自带的立绘复制到 `web/assets/portraits/<id>.webp`。
+ *
+ * 为什么必须复制而不是让首页去插件目录取图：**访客零 `/api` 请求**是硬规则，
+ * 首页只能读静态资源。所以立绘在「派生名册」这一步落地，和名册本身一样是生成物。
+ * 内容一样就不写盘（避免每次部署都改动 mtime）。
+ */
+export async function syncPortraits(
+  pluginsDir: string,
+  portraitsDir: string,
+  mode: 'write' | 'check',
+): Promise<{ copied: string[]; drift: string[] }> {
+  const copied: string[] = [];
+  const drift: string[] = [];
+  for (const item of await portraitSources(pluginsDir)) {
+    const target = path.join(portraitsDir, `${item.id}.webp`);
+    const source = await readFile(item.file).catch(() => null);
+    if (!source) {
+      drift.push(`${item.id}: 声明了立绘但插件目录里没有 portrait.webp`);
+      continue;
+    }
+    const existing = await readFile(target).catch(() => null);
+    if (existing && existing.equals(source)) continue;
+    if (mode === 'check') {
+      drift.push(`${target} 与插件里的 portrait.webp 不一致（跑 npm run roster）`);
+      continue;
+    }
+    await mkdir(portraitsDir, { recursive: true });
+    await writeFile(target, source);
+    copied.push(item.id);
+  }
+  return { copied, drift };
+}
+
 async function main(): Promise<void> {
   const check = process.argv.includes('--check');
   // 部署时插件在卷上；`--check` 只认仓库里那一份（门禁不能被机器的环境变量换目标）
   const pluginsDir = check ? PLUGINS_DIR : (process.env.MEOW_PLUGINS_DIR ? path.resolve(process.env.MEOW_PLUGINS_DIR) : PLUGINS_DIR);
-  const roster = await buildRoster(pluginsDir, await loadCopy());
-  const expected: Array<{ file: string; body: string }> = [
-    { file: JSON_PATH, body: renderRosterJson(roster) },
-    { file: MODULE_PATH, body: renderRosterModule(roster) },
-  ];
 
-  if (!check) {
-    for (const item of expected) await writeFile(item.file, item.body, 'utf8');
-    console.log(`已写入 web/roster.json 与 web/roster.js：${roster.cats.length} 只猫`);
-    for (const cat of roster.cats) {
-      console.log(`  ${cat.id}  ${cat.name}（${cat.role}）  ${cat.schedule.join(' ')}`);
-    }
-    return;
+  if (check) {
+    // 门禁：严格模式。缺台词、缺立绘、覆盖表里留着已删的猫，一律红。
+    const roster = await buildRoster(pluginsDir, await loadCopy(), {
+      strict: true,
+      portraitsDir: PORTRAITS,
+    });
+    const expected: Array<{ file: string; body: string }> = [
+      { file: JSON_PATH, body: renderRosterJson(roster) },
+      { file: MODULE_PATH, body: renderRosterModule(roster) },
+    ];
+    const { drift: portraitDrift } = await syncPortraits(pluginsDir, PORTRAITS, 'check');
+    return verify(expected, roster.cats.length, portraitDrift);
   }
 
-  const drift: string[] = [];
+  // 部署：宽松模式。缺台词/缺图只警告——卷上只装第三方插件是正常状态。
+  const warnings: string[] = [];
+  const { copied, drift } = await syncPortraits(pluginsDir, PORTRAITS, 'write');
+  const roster = await buildRoster(pluginsDir, await loadCopy(), {
+    portraitsDir: PORTRAITS,
+    onWarn: (message) => warnings.push(message),
+  });
+  await writeFile(JSON_PATH, renderRosterJson(roster), 'utf8');
+  await writeFile(MODULE_PATH, renderRosterModule(roster), 'utf8');
+  console.log(`已写入 web/roster.json 与 web/roster.js：${roster.cats.length} 只猫`);
+  for (const cat of roster.cats) {
+    console.log(`  ${cat.id}  ${cat.name}（${cat.role}）  ${cat.schedule.join(' ')}`);
+  }
+  if (copied.length > 0) console.log(`已复制立绘：${copied.join(', ')}`);
+  for (const line of [...drift, ...warnings]) console.warn(`  ! ${line}`);
+}
+
+/** 逐字节比对两个生成物；`--check` 与测试共用同一套口径（CRLF 归一）。 */
+async function verify(
+  expected: Array<{ file: string; body: string }>,
+  catCount: number,
+  portraitDrift: string[],
+): Promise<void> {
+  const drift: string[] = [...portraitDrift];
   for (const item of expected) {
     const actual = await readFile(item.file, 'utf8').catch(() => null);
     // 比较前把 CRLF 归一成 LF：Windows 工作区是 CRLF、CI 检出是 LF，
@@ -76,7 +135,7 @@ async function main(): Promise<void> {
     console.error('跑 `npm run roster` 重新生成（改过 agent.md / cat-copy.js 之后必须跑）。');
     process.exit(1);
   }
-  console.log(`名册校验通过：${roster.cats.length} 只猫与 plugins/builtin 一致`);
+  console.log(`名册校验通过：${catCount} 只猫与 plugins/builtin 一致`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -1,7 +1,7 @@
 {
   "id": "archive",
   "kind": "action",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "分类归档",
   "description": "按分类写入数据屋频道",

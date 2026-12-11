@@ -1,7 +1,7 @@
 {
   "id": "postcat",
   "kind": "agent",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "version": "0.1.0",
   "name": "暹罗",
   "description": "邮差 · 暹罗",
@@ -11,5 +11,10 @@
     "outbox:write",
     "outbox:deliver"
   ],
-  "entry": "agent.md"
+  "entry": "agent.md",
+  "copy": {
+    "room": "H",
+    "greeting": "信我背好了，就等发车。",
+    "intro": "我是邮差。只在你设的两个时刻出车：每天那封日报，和每周那封周报，时间都在「配置 → 站点」里改。队列里没到点的信，我一封都不提前发；发不出去会留底重试，三次都不成才记失败，不会悄悄吞掉。"
+  }
 }

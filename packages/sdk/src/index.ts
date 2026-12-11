@@ -1,9 +1,17 @@
-export { PLUGIN_API_VERSION, validateManifest } from './manifest.js';
+export {
+  PLUGIN_API_VERSION,
+  SCENE_ROOMS,
+  SUPPORTED_PLUGIN_API_VERSIONS,
+  validateManifest,
+} from './manifest.js';
 export type {
   ManifestIssue,
   ManifestResult,
+  PluginApiVersion,
+  PluginCopy,
   PluginKind,
   PluginManifest,
+  SceneRoom,
 } from './manifest.js';
 export { readManifestFile } from './manifestFile.js';
 export type { PluginManifestRead } from './manifestFile.js';
