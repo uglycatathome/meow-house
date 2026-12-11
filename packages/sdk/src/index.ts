@@ -49,5 +49,10 @@ export { ctx, runPromptAction } from './ctx.js';
 export type { SdkRecord, SdkSource } from './ctx.js';
 export { currentBinding, withRunBinding } from './run.js';
 export type { HostCall, HostCallOptions, RunActionInfo, RunBinding } from './run.js';
-export { resolvePluginLocation } from './locate.js';
-export type { LocateOptions, PluginLocation } from './locate.js';
+export { resolvePluginLocation, resolvePluginRoots } from './locate.js';
+export type {
+  LocateOptions,
+  PluginLocation,
+  PluginRootLocation,
+  PluginRootsLocation,
+} from './locate.js';

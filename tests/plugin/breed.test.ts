@@ -54,15 +54,14 @@ async function forge(breeds: Array<string | null>) {
   }
 
   const library = new ActionLibrary({
-    actionsDir,
-    agentsDir,
+    dirs: [actionsDir],
     channelExists: () => true,
     sourceExists: () => true,
     providerExists: () => true,
     requireManifest: false,
   });
   await library.load();
-  const registry = new AgentRegistry({ agentsDir, library, requireManifest: false });
+  const registry = new AgentRegistry({ dirs: [agentsDir], library, requireManifest: false });
   await registry.load();
   return registry;
 }

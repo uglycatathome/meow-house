@@ -32,21 +32,20 @@ async function forge(opts: { reloadFails?: boolean } = {}) {
   });
 
   const library = new ActionLibrary({
-    actionsDir,
-    agentsDir,
+    dirs: [actionsDir],
     channelExists: () => true,
     sourceExists: () => true,
     providerExists: () => true,
   });
   await library.load();
-  const registry = new AgentRegistry({ agentsDir, library });
+  const registry = new AgentRegistry({ dirs: [agentsDir], library });
   await registry.load();
 
   const logs: string[] = [];
   const changes = new ChangeService({
     paths,
-    agentsDir,
-    actionsDir,
+    agentDir: (id) => path.join(agentsDir, id),
+    actionDir: (id) => path.join(actionsDir, id),
     registry,
     library,
     // reload 用真的 registry.load()：应用后「还能不能加载」正是被测的逻辑；
@@ -197,8 +196,8 @@ describe('ChangeService', () => {
     // 同一个 data 目录、同一个名册，只把重载器换成会失败的那个
     const broken = new ChangeService({
       paths,
-      agentsDir,
-      actionsDir,
+      agentDir: (id) => path.join(agentsDir, id),
+      actionDir: (id) => path.join(actionsDir, id),
       registry: { loadError: () => undefined, list: () => [], get: () => undefined } as never,
       library: { get: () => undefined } as never,
       reload: {

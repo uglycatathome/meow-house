@@ -16,13 +16,12 @@ async function forge() {
   await writeAction(actionsDir, 'summarize', { md: { id: 'summarize', script: null, prompt: 'prompt.md' } });
   await writeFile(path.join(actionsDir, 'summarize', 'prompt.md'), '只输出 JSON 数组', 'utf8');
   const library = new ActionLibrary({
-    actionsDir,
-    agentsDir,
+    dirs: [actionsDir],
     channelExists: () => true,
     sourceExists: () => true,
     providerExists: () => true,
   });
-  const registry = new AgentRegistry({ agentsDir, library });
+  const registry = new AgentRegistry({ dirs: [agentsDir], library });
   await library.load();
   return { paths, actionsDir, agentsDir, library, registry };
 }

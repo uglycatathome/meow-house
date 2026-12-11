@@ -1,4 +1,4 @@
-import { access } from 'node:fs/promises';
+import { access, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { readManifestFile, type PluginManifest, type PluginKind } from '@meow-house/sdk';
 
@@ -32,6 +32,41 @@ export async function hasDefinition(dir: string, kind: PluginKind): Promise<bool
   } catch {
     return false;
   }
+}
+
+/**
+ * 跨扫描根的 id 重复（P9）。
+ *
+ * 内置/外挂分开之后，同一 id 出现两次只有两种来路：房主把内置目录整个挂上来了
+ * （P5 的老用法，现已退役），或者第三方包撞了官方 id。两种都不该猜——
+ * 猜「后扫到的赢」就是让第三方包悄悄顶掉内置猫：首页上还是同名猫，行为换了个人写的。
+ * 所以这里只把事实指出来（带每个根的完整路径），由装配层拒绝装载。
+ *
+ * 比较的是**目录名**：`agent.md` / `action.md` 的 id 必须等于目录名（加载器会查），
+ * 所以目录名就是这里的身份键。
+ */
+export async function findCrossRootDuplicates(
+  dirs: string[],
+): Promise<Array<{ id: string; paths: string[] }>> {
+  const seen = new Map<string, string[]>();
+  for (const root of dirs) {
+    let entries: import('node:fs').Dirent[] = [];
+    try {
+      entries = await readdir(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const list = seen.get(entry.name) ?? [];
+      list.push(path.join(root, entry.name));
+      seen.set(entry.name, list);
+    }
+  }
+  return [...seen.entries()]
+    .filter(([, paths]) => paths.length > 1)
+    .map(([id, paths]) => ({ id, paths }))
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
 /**

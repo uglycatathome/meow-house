@@ -10,10 +10,12 @@ import type { ActionMeta, AgentMetaV3, ResolvedAction } from './types.js';
 const PLACEHOLDER = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
 
 export interface ActionLibraryOptions {
-  /** 共享 action 库目录（老仓是 `<root>/actions`） */
-  actionsDir: string;
-  /** 猫目录的父目录，`copy` 模式的私有副本从这里找（老仓是 `<root>/agents`） */
-  agentsDir: string;
+  /**
+   * 扫描根（平铺目录），P9 起可以有多个：内置在前、外挂在后。
+   * 每个根里既有动作也有猫，靠 `plugin.json` 的 kind 区分——一个实例扫多根，
+   * 是为了让「外挂的猫引用内置动作」仍然成立（同一张表里能查到）。
+   */
+  dirs: string[];
   channelExists: (id: string) => boolean;
   sourceExists: (id: string) => boolean;
   providerExists: (id: string) => boolean;
@@ -42,6 +44,14 @@ export class ActionLibrary {
    * 没有清单的动作**不在这张表里**——`CapabilitySet.from` 见到 undefined 就按可信处理。
    */
   private readonly manifestPermissions = new Map<string, string[]>();
+  /**
+   * 每个动作插件**来自哪个根**：`id → 绝对目录`。
+   *
+   * P9 之前这个位置是「`actionsDir` + id」拼出来的；两个扫描根之后不能再拼了——
+   * 内置的在外挂旁边、外挂的不在内置里，拼错一个根就会「加载对了、跑的时候读不到脚本」。
+   * 从扫描结果里记下来，谁问都只走 {@link ActionLibrary.dirOf}。
+   */
+  private readonly pluginDirs = new Map<string, string>();
 
   constructor(private readonly opts: ActionLibraryOptions) {}
 
@@ -49,43 +59,48 @@ export class ActionLibrary {
     this.actions.clear();
     this.errors.clear();
     this.manifestPermissions.clear();
-    let entries: import('node:fs').Dirent[] = [];
-    try {
-      entries = await readdir(this.opts.actionsDir, { withFileTypes: true });
-    } catch {
-      // 没有 actions 目录不是错误：空库也能跑（测试与最小安装都是这样）
-      return;
-    }
-    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+    this.pluginDirs.clear();
+
+    for (const root of this.opts.dirs) {
+      let entries: import('node:fs').Dirent[] = [];
       try {
-        const dir = path.join(this.opts.actionsDir, entry.name);
-        const manifestRead = await readPluginManifest(dir);
-        // 平铺目录里也有猫：kind 不是 action 就直接跳过，别当成坏动作记一笔
-        const classify = classifyDir(entry.name, manifestRead, 'action', {
-          requireManifest: this.opts.requireManifest ?? false,
-          hasDefinition: await hasDefinition(dir, 'action'),
-        });
-        if (classify.skip) continue;
-        const meta = actionSchema.parse(
-          (await readMd(path.join(this.opts.actionsDir, entry.name, 'action.md'))).data,
-        ) as ActionMeta;
-        if (meta.id !== entry.name) throw new Error(`action id 与目录名不一致: ${meta.id}`);
-        if (manifestRead.manifest && manifestRead.manifest.id !== meta.id) {
-          throw new Error(`plugin.json 的 id 是 ${manifestRead.manifest.id}，action.md 里是 ${meta.id}`);
+        entries = await readdir(root, { withFileTypes: true });
+      } catch {
+        // 没有这个目录不是错误：空库也能跑（测试与最小安装都是这样）
+        continue;
+      }
+      for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+        if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+        // 跨根同 id 由装配层提前拦掉（见 plugins/roots.ts）；这里再防一手，
+        // 保证「先扫到的那个生效」而不是后者悄悄覆盖
+        if (this.actions.has(entry.name) || this.errors.has(entry.name)) continue;
+        const dir = path.join(root, entry.name);
+        try {
+          const manifestRead = await readPluginManifest(dir);
+          // 平铺目录里也有猫：kind 不是 action 就直接跳过，别当成坏动作记一笔
+          const classify = classifyDir(entry.name, manifestRead, 'action', {
+            requireManifest: this.opts.requireManifest ?? false,
+            hasDefinition: await hasDefinition(dir, 'action'),
+          });
+          if (classify.skip) continue;
+          const meta = actionSchema.parse((await readMd(path.join(dir, 'action.md'))).data) as ActionMeta;
+          if (meta.id !== entry.name) throw new Error(`action id 与目录名不一致: ${meta.id}`);
+          if (manifestRead.manifest && manifestRead.manifest.id !== meta.id) {
+            throw new Error(`plugin.json 的 id 是 ${manifestRead.manifest.id}，action.md 里是 ${meta.id}`);
+          }
+          await this.assertFiles(meta, dir);
+          this.actions.set(meta.id, meta);
+          this.pluginDirs.set(meta.id, dir);
+          if (manifestRead.manifest) this.manifestPermissions.set(meta.id, manifestRead.manifest.permissions);
+        } catch (error) {
+          this.errors.set(entry.name, error instanceof Error ? error.message : String(error));
         }
-        await this.assertFiles(meta);
-        this.actions.set(meta.id, meta);
-        if (manifestRead.manifest) this.manifestPermissions.set(meta.id, manifestRead.manifest.permissions);
-      } catch (error) {
-        this.errors.set(entry.name, error instanceof Error ? error.message : String(error));
       }
     }
   }
 
   /** 声明了 `script` / `prompt` 就必须真有那个文件：缺文件是配置错误，不是运行时意外。 */
-  private async assertFiles(meta: ActionMeta): Promise<void> {
-    const dir = path.join(this.opts.actionsDir, meta.id);
+  private async assertFiles(meta: ActionMeta, dir: string): Promise<void> {
     if (meta.script) await access(path.join(dir, meta.script));
     if (meta.prompt) await access(path.join(dir, meta.prompt));
   }
@@ -102,15 +117,21 @@ export class ActionLibrary {
     return [...this.errors.entries()].map(([id, error]) => ({ id, error }));
   }
 
+  /** 这个动作插件所在的绝对目录（P9 起不再靠「根 + id」拼）。 */
+  dirOf(id: string): string | undefined {
+    return this.pluginDirs.get(id);
+  }
+
   /** 把猫的 action 实例逐个解析；任何一个不合格就整只猫加载失败（抛错由 registry 接住）。 */
-  resolveAgent(agent: AgentMetaV3): ResolvedAction[] {
-    return agent.actions.map((instance, index) => this.resolveOne(agent, instance, index));
+  resolveAgent(agent: AgentMetaV3, agentDir: string): ResolvedAction[] {
+    return agent.actions.map((instance, index) => this.resolveOne(agent, instance, index, agentDir));
   }
 
   private resolveOne(
     agent: AgentMetaV3,
     instance: AgentMetaV3['actions'][number],
     index: number,
+    agentDir: string,
   ): ResolvedAction {
     const meta = this.actions.get(instance.id);
     if (!meta) throw new Error(`未找到 action: ${instance.id}`);
@@ -159,10 +180,13 @@ export class ActionLibrary {
         : {}),
     };
 
+    const actionDir = this.pluginDirs.get(meta.id);
+    if (instance.mode !== 'copy' && !actionDir) {
+      // 查到了定义却没有来源目录 = 装配问题；不要在运行时猜一个路径出来
+      throw new Error(`action ${meta.id} 没有来源目录（加载表与扫描结果不一致）`);
+    }
     const baseDir =
-      instance.mode === 'copy'
-        ? path.join(this.opts.agentsDir, agent.id, 'actions', meta.id)
-        : path.join(this.opts.actionsDir, meta.id);
+      instance.mode === 'copy' ? path.join(agentDir, 'actions', meta.id) : (actionDir as string);
 
     const scriptPath = meta.script ? path.join(baseDir, meta.script) : null;
     const promptPath = meta.prompt ? path.join(baseDir, meta.prompt) : null;

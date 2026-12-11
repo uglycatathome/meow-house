@@ -55,3 +55,88 @@ export function resolvePluginLocation(options: LocateOptions): PluginLocation {
     lockFile: existsSync(beside) ? beside : path.join(options.root, 'plugins.lock.json'),
   };
 }
+
+/* ------------------------------------------------------------------ *
+ * P9：两个扫描根（内置 / 外挂）
+ * ------------------------------------------------------------------ */
+
+export interface PluginRootLocation {
+  /**
+   * - `builtin`：跟着镜像走的那一份（`<root>/plugins/builtin`），锁是仓库里的
+   *   `plugins.lock.json`。**永远不受环境变量影响**——门禁不能因为跑它的机器设了
+   *   `MEOW_PLUGINS_DIR` 就去锁别的东西。
+   * - `external`：卷上的第三方插件（`MEOW_PLUGINS_DIR`），锁在同一个卷上。
+   */
+  kind: 'builtin' | 'external';
+  dir: string;
+  lockFile: string;
+}
+
+export interface PluginRootsLocation {
+  builtin: PluginRootLocation;
+  /** 没配外挂根（或配成了内置那个目录）= null。绝大多数本地开发与测试都是 null。 */
+  external: PluginRootLocation | null;
+}
+
+/** 路径比较要吃掉 Windows 的大小写与尾部分隔符差异。 */
+function sameDir(a: string, b: string): boolean {
+  const normalize = (value: string): string => {
+    const resolved = path.resolve(value).replace(/[\\/]+$/, '');
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  return normalize(a) === normalize(b);
+}
+
+/**
+ * 两个扫描根的唯一解析口（内核、启动校验、CLI 三边共用）。
+ *
+ * ## 为什么分成两根
+ *
+ * P5 时内置插件整份挂到卷上，「改文案不重建镜像」很容易，代价是第三方插件与官方插件
+ * 住在同一个目录、锁在同一份清单里：装一个第三方包会弄脏仓库门禁，`lock:check`
+ * 从此永远红。P9 把它们分开：
+ *
+ * | 根 | 在哪 | 锁 | 谁写 |
+ * | --- | --- | --- | --- |
+ * | builtin | 镜像里（`<root>/plugins/builtin`） | `<root>/plugins.lock.json` | 仓库（`npm run lock`） |
+ * | external | 卷上（`MEOW_PLUGINS_DIR`） | `MEOW_LOCK_FILE`，默认卷上 `plugins.lock.json` | `meow plugin add` |
+ *
+ * ## 同名怎么办：**拒绝**，不猜
+ *
+ * 两根出现同一个 id，内核直接拒绝启动并指出两条路径（房主能立刻看出「是我把内置目录
+ * 整个挂上来了」还是「第三方包撞了官方 id」）。理由：第三方包悄悄顶掉内置猫，
+ * 首页上还是同名猫、行为却换了，这是最难查的一类意外。要覆盖就改 id 或加 `@scope`。
+ *
+ * 顺带把 P5 的「整份内置挂卷」用法**退役**了：`MEOW_PLUGINS_DIR` 现在只放第三方，
+ * 与内置同目录时按「只有一个根」处理（老部署不至于当场炸，但也起不到分离作用）。
+ */
+export function resolvePluginRoots(options: LocateOptions): PluginRootsLocation {
+  const env = options.env ?? process.env;
+  const builtinDir = options.defaultPluginsDir ?? path.join(options.root, 'plugins', 'builtin');
+  const builtin: PluginRootLocation = {
+    kind: 'builtin',
+    dir: builtinDir,
+    // 内置的锁**故意不读 MEOW_LOCK_FILE**：那个变量说的是卷上的那份。
+    lockFile: path.join(options.root, 'plugins.lock.json'),
+  };
+
+  const raw = options.pluginsDir ?? env.MEOW_PLUGINS_DIR;
+  if (!raw) return { builtin, external: null };
+
+  const dir = resolveFrom(options.root, raw);
+  // 老用法（把内置整份挂到卷上）：按单根处理，别让「同 id 拒绝」把它搞成启动失败
+  if (sameDir(dir, builtinDir)) return { builtin, external: null };
+
+  const explicit = options.lockFile ?? env.MEOW_LOCK_FILE;
+  let lockFile: string;
+  if (explicit) {
+    lockFile = resolveFrom(options.root, explicit);
+  } else {
+    // 先看「卷上那份 lock」的老位置（<卷>/plugins.lock.json），再退回插件目录里面；
+    // 无论哪种，都**不**回落到房根那份——那是内置的锁，混用就等于没锁。
+    const beside = path.join(path.dirname(dir), 'plugins.lock.json');
+    lockFile = existsSync(beside) ? beside : path.join(dir, 'plugins.lock.json');
+  }
+
+  return { builtin, external: { kind: 'external', dir, lockFile } };
+}

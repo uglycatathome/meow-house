@@ -21,6 +21,7 @@ packages/testkit   假宿主、契约测试
 packages/cli       meow 命令行（含 hello-cat 模板，随包发布）
 plugins/builtin    官方插件（与第三方同协议）：18 个动作 + 6 只猫，平铺，靠清单 kind 区分
 plugins.lock.json  内置插件指纹表（产物被改则拒绝启动；缺插件则报错继续）
+                   第三方插件装在卷上（MEOW_PLUGINS_DIR），有自己的一份锁
 web/               3D 门面（roster.json / roster.js 是生成物）
 admin/             控制台（React）
 config-example/    配置模板（真实 config/ 永不进仓）
@@ -54,8 +55,11 @@ meow plugin add . --root /path/to/house     # 目录 / .tgz / npm 包名都吃
 | 变量 | 作用 | 默认 |
 | --- | --- | --- |
 | `MEOW_ROOT` | 房根（`config/` `data/` `web/` 都相对它） | `process.cwd()` |
-| `MEOW_PLUGINS_DIR` | 插件目录；容器里通常指到挂载卷（如 `/plugins`） | `<房根>/plugins/builtin` |
-| `MEOW_LOCK_FILE` | 指纹清单；不设就用「插件目录旁边那份」，再退回房根的 `plugins.lock.json` | 见左 |
+| `MEOW_PLUGINS_DIR` | **外挂**插件根（第三方插件住这里，通常在挂载卷上）；内置插件仍从镜像的 `plugins/builtin` 读 | 不设 = 只有内置根 |
+| `MEOW_LOCK_FILE` | 外挂根的指纹清单；不设就先用卷根那份，再退回卷内 `plugins.lock.json`（**不会**退到房根那份——那是内置的锁） | 见左 |
+
+> 两个根**同 id 一律拒绝启动**（报错会指出两条路径）：第三方包不能悄悄顶掉内置猫。
+> 想覆盖同名插件请改 id 或加 `@scope` 前缀。控制台新建的动作/猫写进外挂根（有外挂时）。
 
 改一个插件的文案，**不需要重建镜像**：
 

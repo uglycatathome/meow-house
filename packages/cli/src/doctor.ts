@@ -1,6 +1,6 @@
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { resolvePluginLocation, verifyLock } from '@meow-house/sdk';
+import { resolvePluginRoots, verifyLock } from '@meow-house/sdk';
 import { CliError } from './errors.js';
 
 /**
@@ -97,58 +97,90 @@ async function checkData(root: string, deep: boolean): Promise<Check[]> {
 }
 
 async function checkPlugins(root: string, options: { pluginsDir?: string; lockFile?: string }): Promise<Check[]> {
-  const location = resolvePluginLocation({
+  const roots = resolvePluginRoots({
     root,
-    pluginsDir: options.pluginsDir,
-    lockFile: options.lockFile,
+    ...(options.pluginsDir ? { pluginsDir: options.pluginsDir } : {}),
+    ...(options.lockFile ? { lockFile: options.lockFile } : {}),
   });
-  if (!(await exists(location.pluginsDir))) {
-    return [
-      {
-        id: 'plugins.dir',
-        label: '插件目录',
-        status: 'fail',
-        detail: `${location.pluginsDir} 不存在（MEOW_PLUGINS_DIR 指错了？）`,
-      },
-    ];
-  }
-  const entries = await readdir(location.pluginsDir, { withFileTypes: true });
-  const dirs = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'));
+  const targets = [roots.builtin, ...(roots.external ? [roots.external] : [])];
 
-  const check = await verifyLock(location.pluginsDir, location.lockFile);
-  if (!check) {
-    return [
-      {
-        id: 'plugins.lock',
-        label: '指纹清单',
+  const checks: Check[] = [];
+  /** 两个根各自一份指纹：混成一份就等于「第三方装一个、内置门禁永远红」 */
+  const ids = new Map<string, string[]>();
+  for (const target of targets) {
+    const label = target.kind === 'builtin' ? '内置插件' : '外挂插件';
+    // 内置那份沿用原来的文案（「指纹清单」），外挂那份才带前缀：
+    // 单根时输出与 P8 之前逐字一致，排障脚本不用改
+    const lockLabel = target.kind === 'builtin' ? '指纹清单' : '外挂插件指纹清单';
+    if (!(await exists(target.dir))) {
+      // 内置目录缺了是真问题；外挂目录缺了多半是「这个卷还没挂/还没装东西」
+      checks.push({
+        id: `plugins.dir.${target.kind}`,
+        label: `${label}目录`,
+        status: target.kind === 'builtin' ? 'fail' : 'warn',
+        detail: `${target.dir} 不存在${target.kind === 'external' ? '（MEOW_PLUGINS_DIR 指错了？）' : ''}`,
+      });
+      continue;
+    }
+    const entries = await readdir(target.dir, { withFileTypes: true });
+    const dirs = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'));
+    for (const dir of dirs) {
+      const list = ids.get(dir.name) ?? [];
+      list.push(target.dir);
+      ids.set(dir.name, list);
+    }
+
+    const check = await verifyLock(target.dir, target.lockFile);
+    if (!check) {
+      checks.push({
+        id: `plugins.lock.${target.kind}`,
+        label: lockLabel,
         status: 'warn',
-        detail: `没有 ${location.lockFile}——开发环境可以没有，部署环境必须有（npm run lock / meow plugin add）`,
-      },
-    ];
-  }
-  const problems = [...check.problems];
-  // lock 里没有、目录里也没有的，属于正常卸载；但 lock 里没了文件还在，才是问题。
-  if (problems.length > 0) {
-    return [
-      {
-        id: 'plugins.lock',
-        label: '指纹清单',
+        detail: `没有 ${target.lockFile}——${
+          target.kind === 'external'
+            ? '还没装过第三方插件（正常），装完 meow plugin add 会写'
+            : '开发环境可以没有，部署环境必须有（npm run lock）'
+        }`,
+      });
+      continue;
+    }
+    const problems = check.problems;
+    if (problems.length > 0) {
+      checks.push({
+        id: `plugins.lock.${target.kind}`,
+        label: lockLabel,
         status: 'fail',
         detail: `与磁盘不一致（启动会拒绝）：\n    - ${problems.join('\n    - ')}`,
-      },
-    ];
-  }
-  return [
-    {
-      id: 'plugins.lock',
-      label: '指纹清单',
+      });
+      continue;
+    }
+    checks.push({
+      id: `plugins.lock.${target.kind}`,
+      label: lockLabel,
       status: check.missing.length > 0 ? 'warn' : 'ok',
       detail:
         check.missing.length === 0
           ? `${dirs.length} 个插件与 lock 一致`
           : `lock 里有 ${check.missing.length} 个插件不在目录里（卸载了？相关猫会报错）：${check.missing.join('；')}`,
-    },
-  ];
+    });
+  }
+
+  // 同 id 出现在两个根里：内核会拒绝启动，这里提前说清是哪两条路径
+  const clashes = [...ids.entries()].filter(([, list]) => list.length > 1);
+  checks.push(
+    clashes.length === 0
+      ? { id: 'plugins.duplicates', label: '插件 id 唯一', status: 'ok', detail: `${ids.size} 个 id，两两不重名` }
+      : {
+          id: 'plugins.duplicates',
+          label: '插件 id 唯一',
+          status: 'fail',
+          detail: `跨根同 id（启动会拒绝）：\n    - ${clashes
+            .map(([id, list]) => `${id}：${list.join(' 与 ')}`)
+            .join('\n    - ')}`,
+        },
+  );
+
+  return checks;
 }
 
 async function checkRuntime(): Promise<Check> {

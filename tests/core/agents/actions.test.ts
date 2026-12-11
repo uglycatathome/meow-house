@@ -15,13 +15,14 @@ async function forge() {
   await mkdir(actionsDir, { recursive: true });
   await mkdir(agentsDir, { recursive: true });
   const library = new ActionLibrary({
-    actionsDir,
-    agentsDir,
+    dirs: [actionsDir, agentsDir],
     channelExists: (id) => id === 'news',
     sourceExists: (id) => id === 'hn',
     providerExists: (id) => id === 'fake',
   });
-  return { paths, actionsDir, agentsDir, library };
+  /** 测试里的猫都住在 <root>/agents/<id>：目录由 id 定，别在库那边猜 */
+  const resolveAgent = (meta: AgentMetaV3) => library.resolveAgent(meta, path.join(agentsDir, meta.id));
+  return { paths, actionsDir, agentsDir, library, resolveAgent };
 }
 
 function cat(actions: AgentMetaV3['actions'] = [{ id: 'fetch', mode: 'reference', params: {} }]): AgentMetaV3 {
@@ -39,7 +40,7 @@ function cat(actions: AgentMetaV3['actions'] = [{ id: 'fetch', mode: 'reference'
 
 describe('ActionLibrary', () => {
   it('加载目录里的 action；id 与目录名不一致只记错误，不抛', async () => {
-    const { actionsDir, library } = await forge();
+    const { actionsDir,  library, resolveAgent } = await forge();
     await writeAction(actionsDir, 'fetch'); // action.md 里的 id 就是 fetch
     await writeAction(actionsDir, 'wrong-dir', { md: { id: 'other' } });
 
@@ -52,7 +53,7 @@ describe('ActionLibrary', () => {
   });
 
   it('声明了 script 却没有文件：加载期就记错误', async () => {
-    const { actionsDir, library } = await forge();
+    const { actionsDir,  library, resolveAgent } = await forge();
     await mkdir(path.join(actionsDir, 'ghost'), { recursive: true });
     await writeFile(
       path.join(actionsDir, 'ghost', 'action.md'),
@@ -67,7 +68,7 @@ describe('ActionLibrary', () => {
   });
 
   it('resolveAgent 填默认参数、替换 io 里的频道占位符', async () => {
-    const { actionsDir, library } = await forge();
+    const { actionsDir,  library, resolveAgent } = await forge();
     await writeAction(actionsDir, 'fetch', {
       md: {
         id: 'fetch',
@@ -77,14 +78,14 @@ describe('ActionLibrary', () => {
     });
     await library.load();
 
-    const resolved = library.resolveAgent(cat([{ id: 'fetch', mode: 'reference', params: { channel: 'news' } }]));
+    const resolved = resolveAgent(cat([{ id: 'fetch', mode: 'reference', params: { channel: 'news' } }]));
 
     expect(resolved[0]?.io.read).toEqual(['news']);
     expect(resolved[0]?.ai).toEqual({ provider: 'fake', model: 'fake-model', temperature: 0.3 });
   });
 
   it('参数默认值来自 action.md，猫可以覆盖', async () => {
-    const { actionsDir, library } = await forge();
+    const { actionsDir,  library, resolveAgent } = await forge();
     await writeAction(actionsDir, 'fetch', {
       md: {
         id: 'fetch',
@@ -93,14 +94,14 @@ describe('ActionLibrary', () => {
     });
     await library.load();
 
-    expect(library.resolveAgent(cat([{ id: 'fetch', mode: 'reference', params: {} }]))[0]?.params).toEqual({ max: 10 });
+    expect(resolveAgent(cat([{ id: 'fetch', mode: 'reference', params: {} }]))[0]?.params).toEqual({ max: 10 });
     expect(
-      library.resolveAgent(cat([{ id: 'fetch', mode: 'reference', params: { max: 3 } }]))[0]?.params,
+      resolveAgent(cat([{ id: 'fetch', mode: 'reference', params: { max: 3 } }]))[0]?.params,
     ).toEqual({ max: 3 });
   });
 
   it('缺必填参数、类型不符、引用不存在的频道/源/provider 都抛错', async () => {
-    const { actionsDir, library } = await forge();
+    const { actionsDir,  library, resolveAgent } = await forge();
     await writeAction(actionsDir, 'fetch', {
       md: {
         id: 'fetch',
@@ -112,42 +113,42 @@ describe('ActionLibrary', () => {
     await library.load();
 
     // 缺参数
-    expect(() => library.resolveAgent(cat([{ id: 'fetch', mode: 'reference', params: {} }]))).toThrow(
+    expect(() => resolveAgent(cat([{ id: 'fetch', mode: 'reference', params: {} }]))).toThrow(
       /缺少参数 channel/,
     );
     // 频道不存在（频道参数类型当场校验）
     expect(() =>
-      library.resolveAgent(cat([{ id: 'fetch', mode: 'reference', params: { channel: 'nope' } }])),
+      resolveAgent(cat([{ id: 'fetch', mode: 'reference', params: { channel: 'nope' } }])),
     ).toThrow(/需要 存在的频道/);
     // 数字参数收了字符串
     await writeAction(actionsDir, 'num', {
       md: { id: 'num', params: ['params:', '  - { key: max, label: 上限, type: number }'].join('\n') },
     });
     await library.load();
-    expect(() => library.resolveAgent(cat([{ id: 'num', mode: 'reference', params: { max: 'ten' } }]))).toThrow(
+    expect(() => resolveAgent(cat([{ id: 'num', mode: 'reference', params: { max: 'ten' } }]))).toThrow(
       /需要 数字/,
     );
     // io 引用了不存在的频道
-    expect(() => library.resolveAgent(cat([{ id: 'bad-io', mode: 'reference', params: {} }]))).toThrow(
+    expect(() => resolveAgent(cat([{ id: 'bad-io', mode: 'reference', params: {} }]))).toThrow(
       /不存在的频道: ghost-channel/,
     );
     // action 覆盖 provider 的情况单独造一只猫
     const other = { ...cat([{ id: 'bad-provider', mode: 'reference', params: {} }]), ai: { provider: 'ghost', model: 'm', temperature: 0 } };
-    expect(() => library.resolveAgent(other as AgentMetaV3)).toThrow(/provider 不存在: ghost/);
+    expect(() => resolveAgent(other as AgentMetaV3)).toThrow(/provider 不存在: ghost/);
   });
 
   it('copy 模式的脚本落在猫目录，缺副本文件当场报错', async () => {
-    const { actionsDir, agentsDir, library } = await forge();
+    const { actionsDir, agentsDir,  library, resolveAgent } = await forge();
     await writeAction(actionsDir, 'fetch');
     await library.load();
 
     expect(() =>
-      library.resolveAgent(cat([{ id: 'fetch', mode: 'copy', params: {} }])),
+      resolveAgent(cat([{ id: 'fetch', mode: 'copy', params: {} }])),
     ).toThrow(/私有副本缺少文件/);
 
     await mkdir(path.join(agentsDir, 'cat', 'actions', 'fetch'), { recursive: true });
     await writeFile(path.join(agentsDir, 'cat', 'actions', 'fetch', 'main.ts'), 'export default async () => [];\n');
-    const resolved = library.resolveAgent(cat([{ id: 'fetch', mode: 'copy', params: {} }]));
+    const resolved = resolveAgent(cat([{ id: 'fetch', mode: 'copy', params: {} }]));
     expect(resolved[0]?.scriptPath).toBe(path.join(agentsDir, 'cat', 'actions', 'fetch', 'main.ts'));
   });
 });
@@ -156,7 +157,10 @@ describe('CopyService', () => {
   it('拷一份到猫目录并记源哈希；源库改了才提示有更新', async () => {
     const { actionsDir, agentsDir } = await forge();
     await writeAction(actionsDir, 'fetch');
-    const copy = new CopyService({ actionsDir, agentsDir });
+    const copy = new CopyService({
+      actionDir: (id) => path.join(actionsDir, id),
+      agentDir: (id) => path.join(agentsDir, id),
+    });
 
     const meta = await copy.createCopy('cat', 'fetch');
     expect(meta.sourceId).toBe('fetch');
@@ -178,7 +182,10 @@ describe('CopyService', () => {
   it('没有元数据的副本不算「有更新」（还没建过）', async () => {
     const { actionsDir, agentsDir } = await forge();
     await writeAction(actionsDir, 'fetch');
-    const copy = new CopyService({ actionsDir, agentsDir });
+    const copy = new CopyService({
+      actionDir: (id) => path.join(actionsDir, id),
+      agentDir: (id) => path.join(agentsDir, id),
+    });
     expect(await copy.hasUpdate('cat', 'fetch')).toBe(false);
   });
 });

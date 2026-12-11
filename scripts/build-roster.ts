@@ -52,7 +52,7 @@ async function loadCopy(): Promise<RosterCopy> {
  * 内容一样就不写盘（避免每次部署都改动 mtime）。
  */
 export async function syncPortraits(
-  pluginsDir: string,
+  pluginsDir: string | string[],
   portraitsDir: string,
   mode: 'write' | 'check',
 ): Promise<{ copied: string[]; drift: string[] }> {
@@ -80,8 +80,14 @@ export async function syncPortraits(
 
 async function main(): Promise<void> {
   const check = process.argv.includes('--check');
-  // 部署时插件在卷上；`--check` 只认仓库里那一份（门禁不能被机器的环境变量换目标）
-  const pluginsDir = check ? PLUGINS_DIR : (process.env.MEOW_PLUGINS_DIR ? path.resolve(process.env.MEOW_PLUGINS_DIR) : PLUGINS_DIR);
+  // 门禁只认仓库那一份（环境变量不能换掉门禁的目标）；部署时把内置与外挂都收进来——
+  // 分开扫描根之后，漏掉任何一边都会让「装一只第三方猫，首页就能看见」变成空话。
+  const external = process.env.MEOW_PLUGINS_DIR ? path.resolve(process.env.MEOW_PLUGINS_DIR) : null;
+  const pluginsDir = check
+    ? PLUGINS_DIR
+    : external && external !== path.resolve(PLUGINS_DIR)
+      ? [PLUGINS_DIR, external]
+      : PLUGINS_DIR;
 
   if (check) {
     // 门禁：严格模式。缺台词、缺立绘、覆盖表里留着已删的猫，一律红。

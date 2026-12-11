@@ -26,7 +26,8 @@ export interface FileChangeInput {
 }
 
 export interface ValidateInput {
-  agentsDir: string;
+  /** 这只猫所在的绝对目录（P9 起由 registry 按扫描结果给，不靠「根 + id」拼） */
+  agentDir: string;
   registry: AgentRegistry;
   target: string;
   files: FileChangeInput[];
@@ -39,7 +40,8 @@ export const MAX_TOTAL_BYTES = 256 * 1024;
 export const SHARED_FILE = 'prompt.md';
 
 export interface ValidateSharedInput {
-  actionsDir: string;
+  /** 这个动作插件所在的绝对目录（同上） */
+  actionDir: string;
   registry: AgentRegistry;
   library: ActionLibrary;
   target: string;
@@ -79,7 +81,7 @@ export async function validateChanges(input: ValidateInput): Promise<void> {
   if (total > MAX_TOTAL_BYTES) throw new ChangeError('change-too-large', '变更总量超过大小限制');
 
   for (const file of input.files) {
-    const abs = path.join(input.agentsDir, input.target, file.path);
+    const abs = path.join(input.agentDir, file.path);
     if (file.path === 'agent.md') {
       await assertExistingFile(abs, file.path);
       const oldData = (await readAgentFrontMatter(abs)) as Record<string, unknown>;
@@ -121,7 +123,7 @@ export async function validateSharedChange(input: ValidateSharedInput): Promise<
   const meta = input.library.get(input.target);
   if (!meta) throw new ChangeError('action-not-found', `共享 action ${input.target} 不存在`, 404);
   if (!meta.prompt) throw new ChangeError('action-has-no-prompt', `${input.target} 没有 prompt 文件`, 409);
-  await assertExistingFile(path.join(input.actionsDir, input.target, SHARED_FILE), SHARED_FILE);
+  await assertExistingFile(path.join(input.actionDir, SHARED_FILE), SHARED_FILE);
   // 没人引用的共享 prompt 改了也不影响任何猫，提案必然是白忙——直接拒，别让审核页堆积
   if (referenceUsers(input.registry, input.target).length === 0) {
     throw new ChangeError('shared-unused', `${input.target} 没有被任何猫以引用模式使用`, 409);

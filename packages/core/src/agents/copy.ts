@@ -9,8 +9,13 @@ export interface CopyMeta {
 }
 
 export interface CopyServiceOptions {
-  actionsDir: string;
-  agentsDir: string;
+  /**
+   * 动作库根 → 某个动作插件的绝对目录（P9 起插件可能在两个扫描根里，
+   * 由 ActionLibrary 按扫描结果回答，别再拼字符串）。
+   */
+  actionDir: (actionId: string) => string | undefined;
+  /** 猫目录 → 某只猫的绝对目录（私有副本放 `<猫目录>/actions/<动作>`）。 */
+  agentDir: (agentId: string) => string | undefined;
 }
 
 /**
@@ -23,11 +28,15 @@ export class CopyService {
   constructor(private readonly opts: CopyServiceOptions) {}
 
   private libraryDir(actionId: string): string {
-    return path.join(this.opts.actionsDir, actionId);
+    const dir = this.opts.actionDir(actionId);
+    if (!dir) throw new Error(`找不到动作 ${actionId} 的来源目录（插件没加载成功？）`);
+    return dir;
   }
 
   private copyDir(agentId: string, actionId: string): string {
-    return path.join(this.opts.agentsDir, agentId, 'actions', actionId);
+    const dir = this.opts.agentDir(agentId);
+    if (!dir) throw new Error(`找不到猫 ${agentId} 的目录（插件没加载成功？）`);
+    return path.join(dir, 'actions', actionId);
   }
 
   private metaFile(agentId: string, actionId: string): string {

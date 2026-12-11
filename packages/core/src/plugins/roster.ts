@@ -100,7 +100,7 @@ export interface RosterOptions {
  * 覆盖是**逐字段**的：表里只写 greeting，房间与介绍仍用插件自带的。
  */
 export async function buildRoster(
-  pluginsDir: string,
+  pluginsDir: string | string[],
   copy: RosterCopy,
   options: RosterOptions = {},
 ): Promise<Roster> {
@@ -113,75 +113,87 @@ export async function buildRoster(
     warn(message);
   };
 
-  const entries = await readdir(pluginsDir, { withFileTypes: true }).catch(() => {
-    throw new Error(`插件目录不存在：${pluginsDir}`);
-  });
+  // 部署时可能有两个根（内置 + 外挂）：名册要把两边的猫都收进来，
+  // 否则「装一只第三方猫，首页就能看见」这条承诺在分开扫描根之后就不成立了。
+  const roots = Array.isArray(pluginsDir) ? pluginsDir : [pluginsDir];
+  /** id → 首次出现的目录；同 id 出现两次按内核同一条规矩报错（不猜哪只赢） */
+  const owner = new Map<string, string>();
 
   const cats: RosterCat[] = [];
   const seen = new Set<string>();
 
-  for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-    const dir = path.join(pluginsDir, entry.name);
-    const read = await readPluginManifest(dir);
-    if (read.error) throw new Error(`${entry.name}: ${read.error}`);
-    // 没有清单的老目录按「有 agent.md 就是猫」处理：派生不该要求比加载器更严
-    if (read.manifest && read.manifest.kind !== 'agent') continue;
-    if (!existsSync(path.join(dir, 'agent.md'))) {
-      if (read.manifest?.kind === 'agent') {
-        throw new Error(`${entry.name}: 清单说是 agent，但没有 agent.md`);
+  for (const root of roots) {
+    const entries = await readdir(root, { withFileTypes: true }).catch(() => {
+      throw new Error(`插件目录不存在：${root}`);
+    });
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const dir = path.join(root, entry.name);
+      const previous = owner.get(entry.name);
+      if (previous) {
+        throw new Error(`插件 id ${entry.name} 在两个扫描根里重复：${previous} 与 ${dir}`);
       }
-      continue;
-    }
-    let agent: AgentMetaV3;
-    try {
-      agent = agentSchema.parse((await readMd(path.join(dir, 'agent.md'))).data) as AgentMetaV3;
-    } catch (error) {
-      // 解析失败不能当成「不是猫」跳过：那会让名册少一只猫而没有任何人知道
-      throw new Error(`${entry.name}: agent.md 解析失败：${(error as Error).message}`);
-    }
-    if (agent.id !== entry.name) {
-      throw new Error(`${entry.name}: agent.md 里的 id 是 ${agent.id}，与目录名不一致`);
-    }
-    const override = copy[agent.id];
-    const own = read.manifest?.copy;
-    const ownCopy = Boolean(own?.greeting ?? own?.intro);
-    if (!override?.greeting && !own?.greeting) {
-      complain(
-        `插件 ${agent.id} 没有自带台词（plugin.json 的 copy），web/cat-copy.js 里也没覆盖。` +
-          'v2 的猫请把 greeting/intro 写进 agent.md 的 copy 块；v1 的猫只能由房主在这里补一条。',
-      );
-    }
-    if (read.manifest?.portrait) {
-      const file = path.join(dir, read.manifest.portrait);
-      if (!existsSync(file)) {
-        complain(`插件 ${agent.id} 声明了 ${read.manifest.portrait}，但插件目录里没有这个文件`);
+      owner.set(entry.name, dir);
+      const read = await readPluginManifest(dir);
+      if (read.error) throw new Error(`${entry.name}: ${read.error}`);
+      // 没有清单的老目录按「有 agent.md 就是猫」处理：派生不该要求比加载器更严
+      if (read.manifest && read.manifest.kind !== 'agent') continue;
+      if (!existsSync(path.join(dir, 'agent.md'))) {
+        if (read.manifest?.kind === 'agent') {
+          throw new Error(`${entry.name}: 清单说是 agent，但没有 agent.md`);
+        }
+        continue;
       }
-    }
-    if (options.portraitsDir) {
-      const shipped = path.join(options.portraitsDir, `${agent.id}.webp`);
-      if (!existsSync(shipped)) {
+      let agent: AgentMetaV3;
+      try {
+        agent = agentSchema.parse((await readMd(path.join(dir, 'agent.md'))).data) as AgentMetaV3;
+      } catch (error) {
+        // 解析失败不能当成「不是猫」跳过：那会让名册少一只猫而没有任何人知道
+        throw new Error(`${entry.name}: agent.md 解析失败：${(error as Error).message}`);
+      }
+      if (agent.id !== entry.name) {
+        throw new Error(`${entry.name}: agent.md 里的 id 是 ${agent.id}，与目录名不一致`);
+      }
+      const override = copy[agent.id];
+      const own = read.manifest?.copy;
+      const ownCopy = Boolean(own?.greeting ?? own?.intro);
+      if (!override?.greeting && !own?.greeting) {
         complain(
-          `首页缺 ${path.relative(process.cwd(), shipped)}：` +
-            '插件里没给 portrait.webp，web/assets/portraits 里也没有同名图。',
+          `插件 ${agent.id} 没有自带台词（plugin.json 的 copy），web/cat-copy.js 里也没覆盖。` +
+            'v2 的猫请把 greeting/intro 写进 agent.md 的 copy 块；v1 的猫只能由房主在这里补一条。',
         );
       }
+      if (read.manifest?.portrait) {
+        const file = path.join(dir, read.manifest.portrait);
+        if (!existsSync(file)) {
+          complain(`插件 ${agent.id} 声明了 ${read.manifest.portrait}，但插件目录里没有这个文件`);
+        }
+      }
+      if (options.portraitsDir) {
+        const shipped = path.join(options.portraitsDir, `${agent.id}.webp`);
+        if (!existsSync(shipped)) {
+          complain(
+            `首页缺 ${path.relative(process.cwd(), shipped)}：` +
+              '插件里没给 portrait.webp，web/assets/portraits 里也没有同名图。',
+          );
+        }
+      }
+      seen.add(agent.id);
+      cats.push({
+        id: agent.id,
+        name: agent.cat.name,
+        role: agent.cat.role,
+        breed: agent.cat.breed,
+        breedSlug: read.manifest?.breed ?? null,
+        room: override?.room ?? own?.room ?? 'L',
+        tint: agent.cat.palette.coat,
+        portrait: agent.id,
+        greeting: override?.greeting ?? own?.greeting ?? `${agent.cat.name}正忙着，晚点再来。`,
+        intro: override?.intro ?? own?.intro ?? `${agent.cat.role}。`,
+        actions: agent.actions.map((instance) => instance.id),
+        schedule: scheduleOf(agent),
+      });
     }
-    seen.add(agent.id);
-    cats.push({
-      id: agent.id,
-      name: agent.cat.name,
-      role: agent.cat.role,
-      breed: agent.cat.breed,
-      breedSlug: read.manifest?.breed ?? null,
-      room: override?.room ?? own?.room ?? 'L',
-      tint: agent.cat.palette.coat,
-      portrait: agent.id,
-      greeting: override?.greeting ?? own?.greeting ?? `${agent.cat.name}正忙着，晚点再来。`,
-      intro: override?.intro ?? own?.intro ?? `${agent.cat.role}。`,
-      actions: agent.actions.map((instance) => instance.id),
-      schedule: scheduleOf(agent),
-    });
   }
 
   // 覆盖表里多出来的 id = 插件被删/改名之后没清掉的内容。
@@ -200,17 +212,21 @@ export interface PortraitSource {
   file: string;
 }
 
-export async function portraitSources(pluginsDir: string): Promise<PortraitSource[]> {
-  const entries = await readdir(pluginsDir, { withFileTypes: true }).catch(() => []);
+export async function portraitSources(pluginsDir: string | string[]): Promise<PortraitSource[]> {
+  // 两个根都要收：第三方猫的立绘也在卷上，漏了它首页就只能退回兜底图
+  const roots = Array.isArray(pluginsDir) ? pluginsDir : [pluginsDir];
   const out: PortraitSource[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-    const read = await readPluginManifest(path.join(pluginsDir, entry.name));
-    if (!read.manifest?.portrait) continue;
-    out.push({
-      id: read.manifest.id,
-      file: path.join(pluginsDir, entry.name, read.manifest.portrait),
-    });
+  for (const root of roots) {
+    const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const read = await readPluginManifest(path.join(root, entry.name));
+      if (!read.manifest?.portrait) continue;
+      out.push({
+        id: read.manifest.id,
+        file: path.join(root, entry.name, read.manifest.portrait),
+      });
+    }
   }
   return out;
 }

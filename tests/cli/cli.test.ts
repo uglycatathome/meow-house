@@ -6,8 +6,7 @@ import { verifyLock } from '../../packages/core/src/plugins/lock.ts';
 import { actionSchema } from '../../packages/core/src/agents/schema.ts';
 import { readMd } from '../../packages/core/src/lib/mdFile.ts';
 import { validateManifest } from '../../packages/sdk/src/index.ts';
-import { resolveHousePaths } from '../../packages/core/src/paths.ts';
-import { resolveLockFile } from '../../packages/core/src/paths.ts';
+import { resolveHousePaths, resolveRoots } from '../../packages/core/src/paths.ts';
 import { cleanupTempDirs, makeTempDir, makeTempRoot, seedFromExamples } from '../core/helpers.ts';
 
 afterAll(cleanupTempDirs);
@@ -256,6 +255,29 @@ describe('meow plugin add / list / remove', () => {
     await expect(run(['plugin', 'remove', 'hello', '--root', root], root)).rejects.toThrow('没有 hello');
   });
 
+  it('外挂根启用时，与内置同 id 的包当场拒绝（不等启动才炸）', async () => {
+    const root = await makeTempDir('meow-cli-clash-');
+    const volume = path.join(root, 'vol', 'plugins');
+    const src = await writePlugin(path.join(root, 'src', 'hello'));
+    // 内置根里已有一个同名插件（真实场景是镜像里那份官方插件）
+    const builtin = path.join(root, 'plugins', 'builtin');
+    await mkdir(builtin, { recursive: true });
+    await writePlugin(path.join(builtin, 'hello'));
+
+    const previous = process.env.MEOW_PLUGINS_DIR;
+    process.env.MEOW_PLUGINS_DIR = volume;
+    try {
+      await expect(run(['plugin', 'add', src, '--root', root, '--yes'], root)).rejects.toThrow(
+        /与内置插件同名[\s\S]*改 id 或加 @scope/,
+      );
+      // 拒绝之后不能留下半份目录：那会让下次启动报「内外两根重复」
+      await expect(readdir(path.join(volume, 'hello'))).rejects.toThrow();
+    } finally {
+      if (previous === undefined) delete process.env.MEOW_PLUGINS_DIR;
+      else process.env.MEOW_PLUGINS_DIR = previous;
+    }
+  });
+
   it('MEOW_PLUGINS_DIR 指到卷上时，安装与内核解析到同一个 lock 路径', async () => {
     const root = await makeTempDir('meow-cli-volume-');
     const volume = path.join(root, 'vol', 'plugins');
@@ -269,9 +291,9 @@ describe('meow plugin add / list / remove', () => {
       expect(result.out).toContain(volume);
       expect(await readdir(path.join(volume, 'hello'))).toContain('plugin.json');
 
-      // 卷上还没有 lock 时，内核会退回房根那份（P5 定下的规则：宁可校验错了拒启动，
-      // 也不要在「没有清单」的状态下放行）。安装器必须写在内核会读的那个位置。
-      const expected = resolveLockFile(resolveHousePaths(root), volume);
+      // P9：卷上的 lock **不再**回落到房根那份——那是内置的锁，混用等于没锁。
+      // 安装器写在卷里（卷根没有 lock 时的默认位置），内核按同一份解析去读。
+      const expected = resolveRoots(resolveHousePaths(root), { pluginsDir: volume }).external!.lockFile;
       expect(result.out).toContain(expected);
       expect(await readFile(expected, 'utf8')).toContain('"hello"');
     } finally {

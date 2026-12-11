@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import type { PluginRootLocation } from '@meow-house/sdk';
 import { ActionLibrary } from './agents/actions.js';
 import { CopyService } from './agents/copy.js';
 import { AgentRegistry } from './agents/registry.js';
@@ -23,7 +24,8 @@ import { EventBus } from './events/bus.js';
 import { HealthReporter } from './health/reporter.js';
 import { EventLog } from './logs/logger.js';
 import { LogStore } from './logs/store.js';
-import { resolveHousePaths, resolvePluginsDir, type HousePaths } from './paths.js';
+import { resolveHousePaths, resolveRoots, type HousePaths } from './paths.js';
+import { findCrossRootDuplicates } from './plugins/manifests.js';
 import { registerActionRoutes } from './routes/actions.js';
 import { registerAgentRoutes } from './routes/agents.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -47,17 +49,19 @@ export interface HouseOptions {
   /** MEOW_SECRET：`*_enc` 密文的解密钥匙，只在内存里 */
   secret: string;
   /**
-   * 插件目录（P2 起平铺：动作与猫住在同一个父目录，靠 `plugin.json` 的 kind 区分）。
-   * 不传就按 `MEOW_PLUGINS_DIR` → `<root>/plugins/builtin` 解析（见 `resolvePluginsDir`）：
-   * 部署时插件挂在卷上，本地开发仍在仓库里，两个消费者读同一个函数。
+   * **外挂**插件根（卷上那批第三方插件）。不传就按 `MEOW_PLUGINS_DIR` 解析；
+   * 内置根永远是 `<root>/plugins/builtin`，见 `resolvePluginRoots`。
    */
   pluginsDir?: string;
-  /** 单独特化时用；默认都等于 {@link pluginsDir} */
+  /**
+   * 只用一个扫描根时的写法（测试常用）：给了就不再读内置/外挂两根。
+   * 两个都给了就两个都扫（平铺目录，靠清单的 kind 区分）。
+   */
   agentsDir?: string;
   actionsDir?: string;
   /**
    * 是否要求每个插件目录都有 `plugin.json`。
-   * 默认：用默认插件目录时为 true（内置插件必须有清单）；显式传了
+   * 默认：用默认插件目录时为 true（内置与第三方都必须有清单）；显式传了
    * `agentsDir`/`actionsDir`（多半是测试的临时目录）时为 false。
    */
   requireManifest?: boolean;
@@ -74,10 +78,13 @@ export interface HouseOptions {
 export interface House {
   app: FastifyInstance;
   paths: HousePaths;
-  /** 插件根目录（平铺）。`agentsDir`/`actionsDir` 默认都指它 */
-  pluginsDir: string;
-  agentsDir: string;
-  actionsDir: string;
+  /** 实际扫的插件根（内置在前、外挂在后；单根时只有一个） */
+  roots: PluginRootLocation[];
+  /**
+   * 可以写的那一个根：面板新建动作/猫、`meow plugin add`、doctor 的自动修复都写这里。
+   * 有外挂就用外挂（内置在镜像里通常只读），没有就退回内置。
+   */
+  writableDir: string;
   config: ConfigStore;
   data: DataService;
   dedupe: DedupeIndex;
@@ -114,12 +121,45 @@ export interface House {
  */
 export async function createHouse(options: HouseOptions): Promise<House> {
   const paths = options.paths ?? resolveHousePaths();
-  // 唯一解析口：显式参数 > MEOW_PLUGINS_DIR（部署时挂卷） > <root>/plugins/builtin
-  const pluginsDir = resolvePluginsDir(paths, options.pluginsDir);
-  const usingDefaultDirs = options.agentsDir === undefined && options.actionsDir === undefined;
-  const agentsDir = options.agentsDir ?? pluginsDir;
-  const actionsDir = options.actionsDir ?? pluginsDir;
+  // 唯一解析口：内置根永远是 <root>/plugins/builtin；外挂根来自 MEOW_PLUGINS_DIR
+  // （或调用方显式给的 pluginsDir）。
+  const locations = resolveRoots(paths, options.pluginsDir ? { pluginsDir: options.pluginsDir } : {});
+  const explicit = [...new Set([options.agentsDir, options.actionsDir].filter((dir): dir is string => Boolean(dir)))];
+  const usingDefaultDirs = explicit.length === 0;
+  const roots: PluginRootLocation[] = usingDefaultDirs
+    ? (locations.external ? [locations.builtin, locations.external] : [locations.builtin])
+    : explicit.map((dir) => ({ kind: 'external' as const, dir, lockFile: path.join(dir, 'plugins.lock.json') }));
+  const pluginDirs = roots.map((root) => root.dir);
+
+  /**
+   * 两个加载器各自扫哪些目录。
+   *
+   * 默认（生产/本地）两条都等于插件根（平铺，靠清单的 kind 区分）。
+   * 显式给 `agentsDir` / `actionsDir` 时**保持老语义**：猫只在 agentsDir、
+   * 动作只在 actionsDir——那是测试夹具的形态（两边各放一种），把两个目录合并成
+   * 「两个根」会立刻撞出「同 id 重复」（同一只猫的定义在 agents 里、动作在 actions 里
+   * 并不冲突），也会把 `agents/<id>/actions/<a>` 的私有副本当成共享动作加载。
+   */
+  const agentDirs = usingDefaultDirs ? pluginDirs : [options.agentsDir ?? explicit[0]!];
+  const actionDirs = usingDefaultDirs ? pluginDirs : [options.actionsDir ?? explicit[0]!];
+
+  // 能写的那一个根：有外挂就写外挂（内置在镜像里通常只读），否则退回内置/唯一那个根
+  const writableDir = locations.external?.dir ?? pluginDirs[pluginDirs.length - 1]!;
   const requireManifest = options.requireManifest ?? usingDefaultDirs;
+
+  // 跨根同 id 必须在装载前拦掉：让第三方包悄悄顶掉内置猫是最难查的一类意外。
+  // 只在「真的有两个根」时查——显式给的 agentsDir/actionsDir 是分工，不是两个根。
+  const duplicates =
+    usingDefaultDirs && locations.external ? await findCrossRootDuplicates(pluginDirs) : [];
+  if (duplicates.length > 0) {
+    const detail = duplicates
+      .map((item) => `  - ${item.id}：${item.paths.join(' 与 ')}`)
+      .join('\n');
+    throw new Error(
+      `插件 id 在两个扫描根里重复，拒绝装载：\n${detail}\n` +
+        '内置插件留在镜像里、卷上只放第三方插件；要覆盖同名插件请改 id 或加 @scope 前缀。',
+    );
+  }
 
   const config = new ConfigStore({ paths, secret: options.secret });
   await config.loadAll();
@@ -132,18 +172,22 @@ export async function createHouse(options: HouseOptions): Promise<House> {
   await sessions.load();
 
   const library = new ActionLibrary({
-    actionsDir,
-    agentsDir,
+    dirs: actionDirs,
     channelExists: (id) => Boolean(config.getChannel(id)),
     sourceExists: (id) => config.getSourcesRaw().some((source) => source.id === id),
     providerExists: (id) => config.getProvidersRaw().some((provider) => provider.id === id),
     requireManifest,
   });
   await library.load();
-  const copy = new CopyService({ actionsDir, agentsDir });
 
-  const registry = new AgentRegistry({ agentsDir, library, requireManifest });
+  const registry = new AgentRegistry({ dirs: agentDirs, library, requireManifest });
   await registry.load();
+
+  // 私有副本的源与目标都问扫描结果要（P9 起插件可能来自两个根）
+  const copy = new CopyService({
+    actionDir: (id) => library.dirOf(id),
+    agentDir: (id) => registry.dirOf(id),
+  });
 
   const state = new AgentStateStore();
   state.ensure(registry.list().map((agent) => agent.id));
@@ -204,8 +248,7 @@ export async function createHouse(options: HouseOptions): Promise<House> {
 
   const reload = new ReloadCoordinator({
     paths,
-    agentsDir,
-    actionsDir,
+    roots,
     config,
     library,
     registry,
@@ -221,8 +264,8 @@ export async function createHouse(options: HouseOptions): Promise<House> {
 
   const changes = new ChangeService({
     paths,
-    agentsDir,
-    actionsDir,
+    agentDir: (id) => registry.dirOf(id),
+    actionDir: (id) => library.dirOf(id),
     registry,
     library,
     reload,
@@ -248,10 +291,17 @@ export async function createHouse(options: HouseOptions): Promise<House> {
   registerConfigRoutes(app, { config, reload });
   registerSubscriptionRoutes(app, { config, outbox });
   registerDelivererRoutes(app, { config });
-  registerActionRoutes(app, { actionsDir, library, registry, reload });
+  registerActionRoutes(app, {
+    actionDir: (id) => library.dirOf(id),
+    writableDir,
+    library,
+    registry,
+    reload,
+  });
   registerAgentRoutes(app, {
     paths,
-    agentsDir,
+    agentDir: (id) => registry.dirOf(id),
+    writableDir,
     library,
     copy,
     reload,
@@ -268,8 +318,8 @@ export async function createHouse(options: HouseOptions): Promise<House> {
   registerLogRoutes(app, { logStore });
   registerInternalRoutes(app, {
     paths,
-    agentsDir,
-    actionsDir,
+    agentDir: (id) => registry.dirOf(id),
+    actionDir: (id) => library.dirOf(id),
     runCtx,
     state,
     hub,
@@ -301,9 +351,8 @@ export async function createHouse(options: HouseOptions): Promise<House> {
   return {
     app,
     paths,
-    pluginsDir,
-    agentsDir,
-    actionsDir,
+    roots,
+    writableDir,
     config,
     data,
     dedupe,

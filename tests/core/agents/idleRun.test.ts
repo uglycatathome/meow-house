@@ -49,14 +49,13 @@ describe('空转：一只猫从定义到运行记录', () => {
     });
 
     const library = new ActionLibrary({
-      actionsDir,
-      agentsDir,
+      dirs: [actionsDir, agentsDir],
       channelExists: (id) => config.getChannel(id) !== undefined,
       sourceExists: (id) => config.getSourcesRaw().some((source) => (source as { id: string }).id === id),
       providerExists: (id) => config.listProviders().some((provider) => (provider as { id: string }).id === id),
     });
     await library.load();
-    const registry = new AgentRegistry({ agentsDir, library });
+    const registry = new AgentRegistry({ dirs: [agentsDir], library });
     await registry.load();
 
     const state = new AgentStateStore();

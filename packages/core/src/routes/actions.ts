@@ -36,12 +36,22 @@ const bodySchema = z.object({
 export function registerActionRoutes(
   app: FastifyInstance,
   deps: {
-    actionsDir: string;
+    /** 某个动作插件所在的绝对目录（P9 起由扫描结果回答） */
+    actionDir: (id: string) => string | undefined;
+    /** 新建动作写进哪个根（有外挂就写外挂，否则内置） */
+    writableDir: string;
     library: ActionLibrary;
     registry: AgentRegistry;
     reload: ReloadCoordinator;
   },
 ): void {
+  /** 已存在的动作必须按它自己的目录读写；找不到就是装配出了问题，别拼路径兜底。 */
+  const dirOf = (id: string): string => {
+    const dir = deps.actionDir(id);
+    if (!dir) throw new Error(`找不到动作 ${id} 的插件目录`);
+    return dir;
+  };
+
   app.get('/api/actions', { preHandler: requireAdmin }, async () => {
     // 引用/副本计数：删 action 之前先看有没有别的猫在用，界面据此决定要不要拦
     const usage = new Map<string, { referenced: number; copied: number }>();
@@ -55,12 +65,15 @@ export function registerActionRoutes(
     }
     return {
       actions: await Promise.all(
-        deps.library.list().map(async (meta) => ({
-          ...meta,
-          script: meta.script ? await readFile(path.join(deps.actionsDir, meta.id, meta.script), 'utf8') : null,
-          prompt: meta.prompt ? await readFile(path.join(deps.actionsDir, meta.id, meta.prompt), 'utf8') : null,
-          usage: usage.get(meta.id) ?? { referenced: 0, copied: 0 },
-        })),
+        deps.library.list().map(async (meta) => {
+          const dir = dirOf(meta.id);
+          return {
+            ...meta,
+            script: meta.script ? await readFile(path.join(dir, meta.script), 'utf8') : null,
+            prompt: meta.prompt ? await readFile(path.join(dir, meta.prompt), 'utf8') : null,
+            usage: usage.get(meta.id) ?? { referenced: 0, copied: 0 },
+          };
+        }),
       ),
       errors: deps.library.errorsList(),
     };
@@ -68,7 +81,8 @@ export function registerActionRoutes(
 
   app.post('/api/actions', { preHandler: requireAdmin }, async (req, reply) => {
     const body = bodySchema.parse(req.body);
-    const dir = path.join(deps.actionsDir, body.id);
+    // 新建写「可写的那个根」：内置插件在镜像里通常只读，硬往里写会变成一次 500
+    const dir = path.join(deps.writableDir, body.id);
     try {
       await access(path.join(dir, 'action.md'));
       return reply.code(409).send({ error: 'action-exists' });
@@ -98,7 +112,8 @@ export function registerActionRoutes(
     const body = bodySchema.omit({ id: true }).parse(req.body);
     const meta = deps.library.get(id);
     if (!meta) return reply.code(404).send({ error: 'not-found' });
-    await writeMd(path.join(deps.actionsDir, id, 'action.md'), {
+    const dir = dirOf(id);
+    await writeMd(path.join(dir, 'action.md'), {
       ...meta,
       name: body.name,
       ...(body.description ? { description: body.description } : {}),
@@ -112,7 +127,7 @@ export function registerActionRoutes(
       script: meta.script,
     });
     if (meta.prompt) {
-      await writeMd(path.join(deps.actionsDir, id, meta.prompt), { schema: 1 }, body.prompt);
+      await writeMd(path.join(dir, meta.prompt), { schema: 1 }, body.prompt);
     }
     await deps.reload.reloadActions();
     return { ok: true };

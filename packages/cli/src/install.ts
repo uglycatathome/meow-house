@@ -5,7 +5,7 @@ import {
   parsePermission,
   readLock,
   readManifestFile,
-  resolvePluginLocation,
+  resolvePluginRoots,
   scanPlugins,
   verifyLock,
   writeLock,
@@ -32,8 +32,12 @@ import { extractTgz } from './tar.js';
 
 export interface PluginTargets {
   root: string;
+  /** 装到哪个根：配了外挂根就装外挂（卷上），否则装内置 */
   pluginsDir: string;
   lockFile: string;
+  /** 另一个根（有外挂时是内置）：装前查同 id，装完由内核拒绝同名 */
+  otherDir: string | null;
+  kind: 'builtin' | 'external';
 }
 
 export interface TargetOptions {
@@ -42,13 +46,27 @@ export interface TargetOptions {
   lockFile?: string;
 }
 
+/**
+ * 安装目标 = **外挂根优先**。
+ *
+ * P9 把内置与外挂分开之后，「往哪装」不再是一个目录，而是一个选择：
+ * 配了 `MEOW_PLUGINS_DIR` 就装到卷上（内置在镜像里通常只读，也不该被第三方弄脏）；
+ * 没配就还是原来的单根（本机/仓库里跑）。
+ */
 export function pluginTargets(options: TargetOptions): PluginTargets {
-  const location = resolvePluginLocation({
+  const roots = resolvePluginRoots({
     root: options.root,
-    pluginsDir: options.pluginsDir,
-    lockFile: options.lockFile,
+    ...(options.pluginsDir ? { pluginsDir: options.pluginsDir } : {}),
+    ...(options.lockFile ? { lockFile: options.lockFile } : {}),
   });
-  return { root: options.root, pluginsDir: location.pluginsDir, lockFile: location.lockFile };
+  const target = roots.external ?? roots.builtin;
+  return {
+    root: options.root,
+    pluginsDir: target.dir,
+    lockFile: target.lockFile,
+    otherDir: roots.external ? roots.builtin.dir : null,
+    kind: target.kind,
+  };
 }
 
 export interface PermissionLine {
@@ -217,6 +235,18 @@ export async function install(spec: string, options: InstallOptions): Promise<In
       throw new CliError(
         `${manifest.id} 已经装在 ${target}。\n要换版本请先 meow plugin remove ${manifest.id}，或加 --force 覆盖。`,
       );
+    }
+
+    // 跨根同名要**当场**挡住：内核启动时会拒绝装载（两条路径），与其让人装完再发现，
+    // 不如在这里就说清「内置里已经有一个同名插件」。
+    if (targets.otherDir) {
+      const clash = await stat(path.join(targets.otherDir, manifest.id)).catch(() => null);
+      if (clash) {
+        throw new CliError(
+          `${manifest.id} 与内置插件同名：${path.join(targets.otherDir, manifest.id)}\n` +
+            '内置与外挂不能同 id（内核会拒绝启动）。要让这只插件与内置共存，请改 id 或加 @scope 前缀。',
+        );
+      }
     }
 
     const info: InstallInfo = {

@@ -1,5 +1,5 @@
 import chokidar, { type FSWatcher } from 'chokidar';
-import path from 'node:path';
+import type { PluginRootLocation } from '@meow-house/sdk';
 import type { AgentEventPort } from '../agents/runner.js';
 import type { AgentRegistry } from '../agents/registry.js';
 import type { Scheduler } from '../agents/scheduler.js';
@@ -44,8 +44,12 @@ export class ReloadCoordinator {
   constructor(
     private readonly opts: {
       paths: HousePaths;
-      agentsDir: string;
-      actionsDir: string;
+      /**
+       * 插件扫描根（内置 + 外挂）。P9 起要**每个根都监听**：
+       * 只盯一个根的话，往卷上装一只猫要重启才看得见，
+       * 而内置那份改了却又要重载——两半的行为不一致最容易被当成「偶发」。
+       */
+      roots: PluginRootLocation[];
       config: ConfigStore;
       library: ActionLibrary;
       registry: AgentRegistry;
@@ -69,15 +73,14 @@ export class ReloadCoordinator {
 
   start(): void {
     this.watch('config', this.opts.paths.config, () => this.reloadConfig());
-    this.watch('actions', this.opts.actionsDir, () => this.reloadActions());
-    // P2 起动作与猫平铺在同一个插件目录：此时再挂一个 watcher 会让每次保存
-    // 触发两条重载（动作先重载库、再重载名册；猫这条只重载名册），既重复又可能
-    // 让名册读到还没重载的旧库。只留动作那条，它内部已经把名册一起重载了。
-    const sameDir = path.resolve(this.opts.actionsDir) === path.resolve(this.opts.agentsDir);
-    if (!sameDir) this.watch('agents', this.opts.agentsDir, () => this.reloadAgents());
+    // 每个插件根一个 watcher。动作与猫平铺在同一个目录里，所以一次重载会把库和名册
+    // 都刷新（`doReloadActions` 内部已经带上了名册），不必再按 agentsDir 单独挂一条。
+    for (const root of this.opts.roots) {
+      this.watch(`actions:${root.kind}`, root.dir, () => this.reloadActions());
+    }
   }
 
-  private watch(kind: 'config' | 'actions' | 'agents', dir: string, run: () => Promise<void>): void {
+  private watch(kind: string, dir: string, run: () => Promise<void>): void {
     const watcher = chokidar.watch(dir, {
       ignoreInitial: true,
       depth: 3,

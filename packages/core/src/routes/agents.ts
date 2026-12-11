@@ -24,7 +24,10 @@ export function registerAgentRoutes(
   app: FastifyInstance,
   deps: {
     paths: HousePaths;
-    agentsDir: string;
+    /** 某只猫所在的绝对目录（P9 起由扫描结果回答，不靠「根 + id」拼） */
+    agentDir: (id: string) => string | undefined;
+    /** 新建猫写进哪个根（有外挂就写外挂，否则内置） */
+    writableDir: string;
     library: ActionLibrary;
     copy: CopyService;
     reload: ReloadCoordinator;
@@ -34,6 +37,12 @@ export function registerAgentRoutes(
     state: AgentStateStore;
   },
 ): void {
+  /** 已存在的猫按它自己的目录读写；找不到就是装配问题，别兜底猜路径。 */
+  const dirOf = (id: string): string => {
+    const dir = deps.agentDir(id);
+    if (!dir) throw new Error(`找不到猫 ${id} 的插件目录`);
+    return dir;
+  };
   app.get('/api/agents', async (req) => {
     const admin = req.user?.role === 'admin';
     const agents: Array<Record<string, unknown>> = [];
@@ -105,9 +114,9 @@ export function registerAgentRoutes(
           .filter((action) => action.mode === 'copy')
           .map(async (action) => ({ id: action.id, hasUpdate: await deps.copy.hasUpdate(id, action.id) })),
       ),
-      prompt: await readText(path.join(deps.agentsDir, id, 'prompt.md')),
-      code: await readText(path.join(deps.agentsDir, id, 'main.ts')),
-      memory: await readText(path.join(deps.agentsDir, id, 'memory', 'memory.md')),
+      prompt: await readText(path.join(dirOf(id), 'prompt.md')),
+      code: await readText(path.join(dirOf(id), 'main.ts')),
+      memory: await readText(path.join(dirOf(id), 'memory', 'memory.md')),
     };
   });
 
@@ -163,7 +172,8 @@ export function registerAgentRoutes(
       })
       .parse(req.body);
 
-    const dir = path.join(deps.agentsDir, body.id);
+    // 新建写「可写的那个根」（内置在镜像里通常只读）
+    const dir = path.join(deps.writableDir, body.id);
     try {
       await access(dir);
       return reply.code(409).send({ error: 'agent-exists' });
@@ -177,7 +187,8 @@ export function registerAgentRoutes(
     const draft = { ...body, schema: 3 as const, io: { read: [], write: [] } };
     let resolved;
     try {
-      resolved = deps.library.resolveAgent(draft);
+      // 校验「这些动作引用得对不对」：猫还没落盘，目录就是将要写入的那个
+      resolved = deps.library.resolveAgent(draft, dir);
     } catch (error) {
       return reply.code(400).send({ error: error instanceof Error ? error.message : 'invalid-actions' });
     }
@@ -218,7 +229,7 @@ export function registerAgentRoutes(
       await deps.copy.removeCopy(id, actionId);
     }
     const actions = agent.actions.map((action) => (action.id === actionId ? { ...action, mode: body.mode } : action));
-    await writeMd(path.join(deps.agentsDir, id, 'agent.md'), { ...agent, actions });
+    await writeMd(path.join(dirOf(id), 'agent.md'), { ...agent, actions });
     await deps.reload.reloadAgents();
     return { ok: true, mode: body.mode };
   });
@@ -237,7 +248,7 @@ export function registerAgentRoutes(
       await deps.copy.syncFromLibrary(id, actionId);
     }
     const actions = agent.actions.map((action) => (action.id === actionId ? { ...action, mode: body.mode } : action));
-    await writeMd(path.join(deps.agentsDir, id, 'agent.md'), { ...agent, actions });
+    await writeMd(path.join(dirOf(id), 'agent.md'), { ...agent, actions });
     await deps.reload.reloadAgents();
     return { ok: true, mode: body.mode };
   });
@@ -252,7 +263,7 @@ export function registerAgentRoutes(
     if (!instance || instance.mode !== 'copy') {
       return reply.code(409).send({ error: 'prompt-only-in-copy-mode' });
     }
-    const localDir = path.join(deps.agentsDir, id, 'actions', actionId);
+    const localDir = path.join(dirOf(id), 'actions', actionId);
     const meta = deps.library.get(actionId);
     if (!meta?.prompt) return reply.code(409).send({ error: 'action-has-no-prompt' });
     await writeMd(path.join(localDir, meta.prompt), { schema: 1 }, body.content);

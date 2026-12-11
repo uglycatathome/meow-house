@@ -74,8 +74,12 @@ export class ChangeService {
   constructor(
     private readonly opts: {
       paths: HousePaths;
-      agentsDir: string;
-      actionsDir: string;
+      /**
+       * 「某只猫 / 某个动作插件在哪个目录」。P9 起插件可能来自内置或外挂两个扫描根，
+       * 由 registry / library 按扫描结果回答；服务层不再拿根目录拼 `target`。
+       */
+      agentDir: (agentId: string) => string | undefined;
+      actionDir: (actionId: string) => string | undefined;
       registry: AgentRegistry;
       library: ActionLibrary;
       reload: ReloadCoordinator;
@@ -87,11 +91,23 @@ export class ChangeService {
     this.store = new ChangeStore({ paths: opts.paths, now: opts.now });
   }
 
+  private agentDirOf(target: string): string {
+    const dir = this.opts.agentDir(target);
+    if (!dir) throw new ChangeError('target-not-found', `目标猫 ${target} 不存在`, 404);
+    return dir;
+  }
+
+  private actionDirOf(target: string): string {
+    const dir = this.opts.actionDir(target);
+    if (!dir) throw new ChangeError('action-not-found', `共享 action ${target} 不存在`, 404);
+    return dir;
+  }
+
   async propose(input: ProposeInput): Promise<ChangeRecord> {
     const scope = input.scope ?? 'agent';
     if (scope === 'shared') {
       await validateSharedChange({
-        actionsDir: this.opts.actionsDir,
+        actionDir: this.actionDirOf(input.target),
         registry: this.opts.registry,
         library: this.opts.library,
         target: input.target,
@@ -99,7 +115,7 @@ export class ChangeService {
       });
     } else {
       await validateChanges({
-        agentsDir: this.opts.agentsDir,
+        agentDir: this.agentDirOf(input.target),
         registry: this.opts.registry,
         target: input.target,
         files: input.files,
@@ -345,8 +361,17 @@ export class ChangeService {
   }
 
   private abs(record: { scope: ChangeScope; target: string }, relative: string): string {
-    const base = record.scope === 'shared' ? this.opts.actionsDir : this.opts.agentsDir;
-    return path.join(base, record.target, relative);
+    // 目标可能来自内置根或外挂根：问扫描结果，不拿一个根去拼
+    const base =
+      record.scope === 'shared' ? this.opts.actionDir(record.target) : this.opts.agentDir(record.target);
+    if (!base) {
+      throw new ChangeError(
+        record.scope === 'shared' ? 'action-not-found' : 'target-not-found',
+        `找不到 ${record.target} 的插件目录`,
+        404,
+      );
+    }
+    return path.join(base, relative);
   }
 
   /**

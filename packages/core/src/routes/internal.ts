@@ -100,8 +100,9 @@ const actionEndSchema = z.object({
 
 export interface InternalRouteDeps {
   paths: HousePaths;
-  agentsDir: string;
-  actionsDir: string;
+  /** 某只猫 / 某个动作插件所在的绝对目录（P9 起插件可能在两个扫描根里） */
+  agentDir: (id: string) => string | undefined;
+  actionDir: (id: string) => string | undefined;
   runCtx: RunContextStore;
   state: AgentStateStore;
   hub: SseHub;
@@ -372,7 +373,9 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
     // 配额先判再发请求：超了就不该花出去，而不是先花再报错
     deps.runCtx.quotaOf(tokenOf(req))?.assertTokens(ctx.usage);
     // 猫自己的 prompt.md 作为「身份说明」拼在最前面：它比动作提示词更能定住语气
-    const purpose = await readCapped(path.join(deps.agentsDir, ctx.agentId, 'prompt.md'), 8192);
+    // 找不到猫目录时不要退化成「相对 cwd 读 prompt.md」——那会读到另一个文件
+    const agentDir = deps.agentDir(ctx.agentId);
+    const purpose = agentDir ? await readCapped(path.join(agentDir, 'prompt.md'), 8192) : '';
     const messages = purpose ? withPurpose(body.messages, purpose) : body.messages;
     let result;
     try {
@@ -469,7 +472,7 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
     const { capabilities: _capabilities, ...meta } = agent;
     return {
       meta,
-      prompt: await readCapped(path.join(deps.agentsDir, id, 'prompt.md'), MAX_SOURCE_BYTES),
+      prompt: await readCapped(path.join(deps.agentDir(id) ?? id, 'prompt.md'), MAX_SOURCE_BYTES),
       actions,
       recentRuns,
     };
@@ -512,7 +515,8 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
     const { id } = req.params as { id: string };
     const meta = deps.library.get(id);
     if (!meta) return reply.code(404).send({ error: 'action-not-found' });
-    const dir = path.join(deps.actionsDir, id);
+    const dir = deps.actionDir(id);
+    if (!dir) return reply.code(404).send({ error: 'action-not-found' });
     return {
       id,
       prompt: meta.prompt ? await readCapped(path.join(dir, meta.prompt), MAX_SOURCE_BYTES) : '',
@@ -659,7 +663,9 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
 
   app.get('/api/internal/memory', async (req: FastifyRequest) => {
     const ctx = contextOf(req, deps);
-    const file = path.join(deps.agentsDir, ctx.agentId, 'memory', 'memory.md');
+    const agentDir = deps.agentDir(ctx.agentId);
+    if (!agentDir) return { content: '' };
+    const file = path.join(agentDir, 'memory', 'memory.md');
     try {
       return { content: (await readMd(file)).body };
     } catch {
@@ -667,11 +673,13 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
     }
   });
 
-  app.put('/api/internal/memory', async (req: FastifyRequest) => {
+  app.put('/api/internal/memory', async (req: FastifyRequest, reply: FastifyReply) => {
     const body = memorySchema.parse(req.body);
     const ctx = contextOf(req, deps);
-    const file = path.join(deps.agentsDir, ctx.agentId, 'memory', 'memory.md');
-    await writeMd(file, { schema: 1, kind: 'memory' }, body.content);
+    const agentDir = deps.agentDir(ctx.agentId);
+    // 没有目录就别写：`path.join('', …)` 会落到内核的 cwd 上，写出一份「看起来成功」的野文件
+    if (!agentDir) return reply.code(404).send({ error: 'agent-not-found' });
+    await writeMd(path.join(agentDir, 'memory', 'memory.md'), { schema: 1, kind: 'memory' }, body.content);
     return { ok: true };
   });
 
