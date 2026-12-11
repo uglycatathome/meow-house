@@ -26,7 +26,7 @@ export {
   writeLock,
 } from './lockfile.js';
 export type { LockCheck, LockedPlugin, PluginLock } from './lockfile.js';
-export { PermissionSet, parsePermission } from './permissions.js';
+export { PermissionSet, parsePermission, SECRET_NAME_PATTERN } from './permissions.js';
 export type { Permission, PermissionScope } from './permissions.js';
 export { createHostClient } from './client.js';
 export type {

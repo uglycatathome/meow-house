@@ -6,6 +6,7 @@ import {
   assertDataRead,
   assertDataWrite,
   assertOutbox,
+  assertSecret,
   PermissionError,
   actorOf,
 } from '../../../packages/core/src/permissions/capabilities.ts';
@@ -61,6 +62,16 @@ describe('权限串解析', () => {
     expect(set.canReach('http://api.example.com/v1/chat')).toBe(false);
     expect(set.canReach('https://evil.example.com')).toBe(false);
   });
+
+  it('secret 只认精确名字；名字形状不对就解析成 null（安装时就报错）', () => {
+    const set = new PermissionSet(['secret:push-key']);
+    expect(set.canUseSecret('push-key')).toBe(true);
+    expect(set.canUseSecret('push-key-2')).toBe(false);
+    // 没有 `secret:*` 这种写法：那等于「房主登记过的钥匙我全要」
+    for (const bad of ['secret:*', 'secret:Push-Key', 'secret:has space', 'secret:a/b', 'secret:']) {
+      expect(parsePermission(bad), bad).toBeNull();
+    }
+  });
 });
 
 describe('CapabilitySet 的两种来源', () => {
@@ -91,6 +102,18 @@ describe('CapabilitySet 的两种来源', () => {
     expect(caps.trusted).toBe(true);
     expect(caps.canReadData('any-channel')).toBe(true);
     expect(caps.canCallAi()).toBe(true);
+    // 信任的插件不按清单裁剪，密钥也一样（第三方一律要清单，见 registry/install）
+    expect(caps.canUseSecret('any-key')).toBe(true);
+  });
+
+  it('受管插件只能读自己声明的那几把密钥', () => {
+    const caps = CapabilitySet.from({
+      io: { read: [], write: [] },
+      permissions: ['secret:push-key', 'secret:stock-token'],
+    });
+    expect(caps.canUseSecret('push-key')).toBe(true);
+    expect(caps.canUseSecret('stock-token')).toBe(true);
+    expect(caps.canUseSecret('smtp-pass')).toBe(false);
   });
 
   it('只给 io 的调用方拿不到 ai / outbox（老代码不该顺手多出权限）', () => {
@@ -133,5 +156,20 @@ describe('三个断言是唯一的抛错入口', () => {
   it('缺 ai:call / outbox:deliver 时分别拒绝', () => {
     expect(() => assertAiCall(actorOf({ agentId: 'x', io: { read: ['a'], write: [] } }))).toThrow(PermissionError);
     expect(() => assertOutbox(actor, 'deliver', 'daily-1')).toThrow(/outbox:deliver/);
+  });
+
+  it('密钥的错法要能区分「没声明」与「房主没配」', () => {
+    const withSecret = { agentId: 'x', capabilities: CapabilitySet.from({ io: { read: [], write: [] }, permissions: ['secret:push-key'] }) };
+    expect(() => assertSecret(withSecret, 'push-key')).not.toThrow();
+
+    let error: unknown;
+    try {
+      assertSecret(actor, 'push-key');
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(PermissionError);
+    expect(error).toMatchObject({ capability: 'secret', target: 'push-key' });
+    expect((error as Error).message).toContain('secret:push-key');
   });
 });

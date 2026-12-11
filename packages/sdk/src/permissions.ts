@@ -15,6 +15,19 @@ export type PermissionScope =
 
 export type Permission = PermissionScope & { raw: string };
 
+/**
+ * `secret:<名字>` 里名字的合法形状。
+ *
+ * 为什么要钉死：这个名字会和 `config/secrets.md` 里登记的名字**逐字比对**，
+ * 而权限串是「第一个冒号前是类型、之后全是名字」拆出来的。名字里允许空格、大写或通配，
+ * 就会出现「清单里写的」永远匹配不上「房主登记的那一把」——插件拿到 403 却看不出为什么。
+ * 所以不合法就解析成 null（安装时报「读不懂的权限」），而不是留到运行时静默失败。
+ *
+ * **不提供 `secret:*`**：那等于「房主登记过的钥匙我全要」，是这份权限表里唯一
+ * 无法用「少写一项就做不到」兜住的授权。要读几把就写几行。
+ */
+export const SECRET_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
+
 export function parsePermission(raw: string): Permission | null {
   const text = raw.trim();
   if (text.length === 0) return null;
@@ -44,6 +57,8 @@ export function parsePermission(raw: string): Permission | null {
     case 'net':
       return { raw: text, type: 'net', url: tail };
     case 'secret':
+      // 名字必须是「房主可能登记得起」的形状（见 SECRET_NAME_PATTERN）
+      if (!SECRET_NAME_PATTERN.test(tail)) return null;
       return { raw: text, type: 'secret', name: tail };
     case 'outbox': {
       // outbox:read（查批次）/ outbox:write（入队）/ outbox:deliver（真发出去）

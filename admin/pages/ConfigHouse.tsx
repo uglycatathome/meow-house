@@ -21,6 +21,7 @@ const TABS = [
   ['sources', 'RSS 源'],
   ['channels', '频道'],
   ['deliverers', '发送渠道'],
+  ['secrets', '插件密钥'],
   ['site', '站点'],
   ['accounts', '账号'],
   ['changes', '变更中心'],
@@ -128,6 +129,27 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败';
 }
 
+/**
+ * 一把命名密钥：面板只编辑「名字 / 备注 / 明文输入」，掩码由后端回。
+ * `value` 留空表示沿用旧密文——面板从不回显明文，改备注时不该被迫重抄一遍钥匙。
+ */
+interface SecretRow {
+  name: string;
+  note: string;
+  value: string;
+  masked?: string;
+  configured?: boolean;
+}
+
+function toSecretRow(item: {
+  name: string;
+  note: string;
+  masked: string;
+  configured: boolean;
+}): SecretRow {
+  return { name: item.name, note: item.note, value: '', masked: item.masked, configured: item.configured };
+}
+
 export default function ConfigHouse() {
   const [tab, setTab] = useState<Tab>('providers');
   const [loading, setLoading] = useState(false);
@@ -141,6 +163,7 @@ export default function ConfigHouse() {
   const [site, setSite] = useState<SiteRow | null>(null);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [deliverers, setDeliverers] = useState<DelivererRow[]>([]);
+  const [secrets, setSecrets] = useState<SecretRow[]>([]);
   const [testTargets, setTestTargets] = useState<Record<string, string>>({});
 
   const [createUser, setCreateUser] = useState({ username: '', display_name: '', password: '' });
@@ -167,6 +190,9 @@ export default function ConfigHouse() {
         } else if (tab === 'deliverers') {
           const data = await adminApi.deliverers();
           setDeliverers(data.deliverers.map(toDelivererRow));
+        } else if (tab === 'secrets') {
+          const data = await adminApi.secrets();
+          setSecrets(data.secrets.map(toSecretRow));
         } else if (tab === 'accounts') {
           setUsers(await adminApi.users());
         }
@@ -214,6 +240,10 @@ export default function ConfigHouse() {
 
   const updateSite = (patch: Partial<SiteRow>) => {
     setSite((current) => (current ? { ...current, ...patch } : current));
+  };
+
+  const updateSecret = (index: number, patch: Partial<SecretRow>) => {
+    setSecrets((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   };
 
   /** 改投递时刻时把另一半原样带上：后端按整个 delivery 对象保存，
@@ -339,6 +369,24 @@ export default function ConfigHouse() {
       await adminApi.testDeliverer(row.id, target);
       setNotice('测试消息已发送');
     }, '');
+
+  const addSecret = () =>
+    setSecrets((current) => [...current, { name: '', note: '', value: '' }]);
+
+  const saveSecrets = () =>
+    run(async () => {
+      await adminApi.saveSecrets(
+        secrets.map((row) => ({
+          name: row.name.trim(),
+          note: row.note,
+          // 空串不传：后端按「沿用旧密文」处理，改备注不会把钥匙冲掉
+          ...(row.value ? { value: row.value } : {}),
+        })),
+      );
+      const data = await adminApi.secrets();
+      // 保存后清空明文输入，只留掩码——面板不该在内存里留着钥匙
+      setSecrets(data.secrets.map(toSecretRow));
+    }, '密钥已保存');
 
   const saveSite = () =>
     run(async () => {
@@ -862,6 +910,75 @@ export default function ConfigHouse() {
               新增渠道
             </button>
             <button disabled={busy} onClick={() => void saveDeliverers()}>
+              保存全部
+            </button>
+          </div>
+        </>
+      )}
+
+      {tab === 'secrets' && !loading && (
+        <>
+          <p className="muted" style={{ fontSize: 13 }}>
+            插件清单里写 <code>secret:&lt;名字&gt;</code>，运行时用 <code>ctx.secret('&lt;名字&gt;')</code> 读。
+            这里登记的是<strong>给插件看</strong>的钥匙；AI 接口的 key 与发送渠道的凭据不在此处，
+            它们只在内核里用，插件拿不到（见 docs/plugin-guide.md §4）。
+          </p>
+
+          {secrets.length === 0 && <p className="muted">还没有登记任何密钥。</p>}
+
+          {secrets.map((row, index) => (
+            <div key={`${row.name}-${index}`} className="action-card">
+              <div className="action-head">
+                <strong>{row.name || '新密钥'}</strong>
+                {row.masked && <span className="room-chip">当前值 {row.masked}</span>}
+                {row.configured === false && <span className="room-chip">解不开，请重录</span>}
+              </div>
+              <div style={gridStyle}>
+                <label style={fieldStyle}>
+                  名字（清单里 <code>secret:</code> 后面那一截，小写字母数字与 . _ -）
+                  <input
+                    style={inputStyle}
+                    placeholder="例如 push-key"
+                    value={row.name}
+                    onChange={(event) => updateSecret(index, { name: event.target.value })}
+                  />
+                </label>
+                <label style={fieldStyle}>
+                  备注（只给房主看）
+                  <input
+                    style={inputStyle}
+                    placeholder="这把钥匙是做什么的、在哪申请的"
+                    value={row.note}
+                    onChange={(event) => updateSecret(index, { note: event.target.value })}
+                  />
+                </label>
+                <label style={fieldStyle}>
+                  值（留空保留原值）
+                  <input
+                    style={inputStyle}
+                    type="password"
+                    placeholder={row.masked && row.configured !== false ? '留空保留原值' : '第一次必须填'}
+                    value={row.value}
+                    onChange={(event) => updateSecret(index, { value: event.target.value })}
+                  />
+                </label>
+              </div>
+              <div className="action-buttons">
+                <button
+                  disabled={busy}
+                  onClick={() => setSecrets((current) => current.filter((_item, i) => i !== index))}
+                >
+                  删除
+                </button>
+              </div>
+            </div>
+          ))}
+
+          <div className="action-buttons">
+            <button disabled={busy} onClick={addSecret}>
+              新增密钥
+            </button>
+            <button disabled={busy} onClick={() => void saveSecrets()}>
               保存全部
             </button>
           </div>

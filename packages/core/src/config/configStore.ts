@@ -5,6 +5,11 @@ import { readMd, writeMd } from '../lib/mdFile.js';
 import type { HousePaths } from '../paths.js';
 import { deliverersFileSchema, type Deliverer, type ResolvedDeliverer } from './deliverers.js';
 import {
+  namedSecretsFileSchema,
+  SecretNotFoundError,
+  type NamedSecret,
+} from './namedSecrets.js';
+import {
   channelsFileSchema,
   providersFileSchema,
   siteFileSchema,
@@ -21,6 +26,22 @@ import { subscriptionsFileSchema, type Subscription } from './subscriptions.js';
 
 export interface ResolvedProvider extends ProviderConfig {
   apiKey: string;
+}
+
+/** 插件视角的一把命名密钥：只给名字、备注与掩码，密文与明文都不出门。 */
+export interface NamedSecretView {
+  name: string;
+  note: string;
+  masked: string;
+  /** 密文解不开（主密钥变了 / 还是占位符）时为 false：面板据此提示「重新录一次」。 */
+  configured: boolean;
+}
+
+/** 写密钥的入参：`value` 留空 = 沿用旧密文。 */
+export interface NamedSecretInput {
+  name: string;
+  value?: string;
+  note?: string;
 }
 
 export interface ConfigStoreOptions {
@@ -49,6 +70,8 @@ export class ConfigStore {
   private channels: ChannelConfig[] = [];
   private subscriptions: Subscription[] = [];
   private deliverers: Deliverer[] = [];
+  /** `config/secrets.md`：房主显式登记、供 `secret:<名字>` 读取的命名密钥。 */
+  private namedSecrets: NamedSecret[] = [];
   private watcher: FSWatcher | null = null;
 
   constructor(opts: ConfigStoreOptions) {
@@ -105,6 +128,11 @@ export class ConfigStore {
     this.deliverers = await this.readOptional(
       'deliverers.md',
       (data) => deliverersFileSchema.parse(data).deliverers,
+      [],
+    );
+    this.namedSecrets = await this.readOptional(
+      'secrets.md',
+      (data) => namedSecretsFileSchema.parse(data).secrets,
       [],
     );
   }
@@ -359,5 +387,67 @@ export class ConfigStore {
     await this.snapshot('deliverers');
     await writeMd(this.file('deliverers.md'), { schema: 1, kind: 'deliverers', deliverers });
     this.deliverers = deliverers;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 命名密钥（config/secrets.md）：只给 `secret:<名字>` 用
+   * ------------------------------------------------------------------ */
+
+  /**
+   * 面板列表：名字 + 备注 + 掩码。
+   *
+   * 与 `listProviders()` 同一套口径——解不开**不算致命**：标 `configured: false`
+   * 让界面提示「重新录一次」，而不是因为一把旧钥匙就让整页配置 500。
+   */
+  listNamedSecrets(): NamedSecretView[] {
+    return this.namedSecrets.map((secret) => {
+      let masked = '***';
+      let configured = true;
+      try {
+        masked = maskSecret(decryptSecret(secret.value_enc, this.secret));
+      } catch {
+        configured = false;
+      }
+      return { name: secret.name, note: secret.note ?? '', masked, configured };
+    });
+  }
+
+  /**
+   * 插件读密钥的唯一出口（内部路由调它）。
+   *
+   * 找不到抛 {@link SecretNotFoundError}（房主没配），解不开抛解密错误（钥匙不对）——
+   * 两种失败的含义不同，路由据此分别回 404 与配置错误，别混成一句「读不到」。
+   */
+  resolveNamedSecret(name: string): string {
+    const secret = this.namedSecrets.find((item) => item.name === name);
+    if (!secret) throw new SecretNotFoundError(name);
+    return decryptSecret(secret.value_enc, this.secret);
+  }
+
+  /**
+   * 整份覆盖写。**`value` 留空表示沿用旧密文**：面板不回显明文，
+   * 只想改备注时不该被迫把钥匙再抄一遍（与 provider 的 `api_key` 同一条约定）。
+   */
+  async saveNamedSecrets(input: NamedSecretInput[]): Promise<void> {
+    const existing = new Map(this.namedSecrets.map((secret) => [secret.name, secret.value_enc]));
+    const secrets = input.map((item) => {
+      const value = item.value?.trim() ? item.value : undefined;
+      const valueEnc = value ? this.encrypt(value) : existing.get(item.name);
+      if (!valueEnc) {
+        throw new Error(`密钥 ${item.name} 还没有内容：新建时必须填一次明文`);
+      }
+      const note = item.note?.trim();
+      return { name: item.name, value_enc: valueEnc, ...(note ? { note } : {}) };
+    });
+
+    // 先校验再写：重名、名字带冒号/wildcard 都在这道门里拦掉，别写进本子再让运行时挑一条
+    const parsed = namedSecretsFileSchema.parse({ schema: 1, kind: 'secrets', secrets });
+    await this.snapshot('secrets');
+    await writeMd(this.file('secrets.md'), {
+      schema: 1,
+      kind: 'secrets',
+      secrets: parsed.secrets,
+    });
+    this.namedSecrets = parsed.secrets;
   }
 }

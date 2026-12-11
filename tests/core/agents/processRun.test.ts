@@ -419,3 +419,59 @@ describe('每插件独立产物', () => {
     expect(text).toContain('今天抓了 2 条');
   }, 60_000);
 });
+
+describe('ctx.secret 走的是同一条 IPC', () => {
+  const PLAIN = 'sk-live-9f2a';
+
+  it('声明了 secret:<名字> 的动作能在子进程里读到值，明文不落进运行记录', async () => {
+    const { actions, runner, agent, calls } = await forge({
+      actions: [
+        {
+          id: 'reads-secret',
+          source:
+            "import { ctx } from '@meow-house/sdk';\n" +
+            'export default async () => {\n' +
+            "  const value = await ctx.secret('push-key');\n" +
+            '  console.log(`密钥长度 ${value.length}`);\n' +
+            '  return { startsWithSk: value.startsWith("sk-") };\n' +
+            '};\n',
+          // 一条 net 都没给也不影响：secret 是独立的能力项
+          permissions: ['secret:push-key'],
+        },
+      ],
+      hostRoutes: { '/secret/push-key': () => ({ secret: PLAIN }) },
+    });
+
+    const result = await runner.run(agent, actions, 'manual');
+
+    expect(result.status).toBe('success');
+    expect(result.actions[0]?.status).toBe('success');
+    expect(result.output).toContain(`密钥长度 ${PLAIN.length}`);
+    expect(calls.some((call) => call.path === '/secret/push-key')).toBe(true);
+
+    // 运行记录会写盘：值一旦被插件打进 stdout，就再也说不清它流到哪了
+    expect(result.output).not.toContain(PLAIN);
+  }, 60_000);
+
+  it('宿主拒了（403）就整步失败，错误文案原样带回来', async () => {
+    const { actions, runner, agent } = await forge({
+      actions: [
+        {
+          id: 'no-permission',
+          source:
+            "import { ctx } from '@meow-house/sdk';\n" +
+            "export default async () => ctx.secret('push-key');\n",
+          permissions: [],
+        },
+      ],
+      // 真宿主是内部路由回的 403；这里用一句话模拟同样的失败面
+      hostRoutes: { '/secret/push-key': () => { throw new Error('内部接口 /secret/push-key 失败: 403 {"error":"forbidden"}'); } },
+    });
+
+    const result = await runner.run(agent, actions, 'manual');
+
+    expect(result.status).toBe('failed');
+    expect(result.actions[0]?.error).toContain('403');
+    expect(result.actions[0]?.error).toContain('forbidden');
+  }, 60_000);
+});

@@ -30,7 +30,12 @@ export {
 } from './lib/ids.js';
 
 export { ConfigStore } from './config/configStore.js';
-export type { ConfigStoreOptions, ResolvedProvider } from './config/configStore.js';
+export type {
+  ConfigStoreOptions,
+  NamedSecretInput,
+  NamedSecretView,
+  ResolvedProvider,
+} from './config/configStore.js';
 export { decryptSecret, encryptSecret, maskSecret } from './config/secrets.js';
 export {
   channelSchema,
@@ -52,6 +57,8 @@ export type {
 } from './config/schemas.js';
 export { delivererSchema, deliverersFileSchema } from './config/deliverers.js';
 export type { Deliverer, ResolvedDeliverer } from './config/deliverers.js';
+export { namedSecretSchema, namedSecretsFileSchema, SecretNotFoundError } from './config/namedSecrets.js';
+export type { NamedSecret, NamedSecretsFile } from './config/namedSecrets.js';
 export {
   maskTarget,
   saveSubscription,
@@ -192,6 +199,7 @@ export {
   assertDataRead,
   assertDataWrite,
   assertOutbox,
+  assertSecret,
   CapabilitySet,
   PermissionError,
 } from './permissions/capabilities.js';

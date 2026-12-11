@@ -45,6 +45,8 @@ export interface RunContext {
   trigger: TriggerType;
   input: unknown;
   authorizedTargets: string[];
+  /** 这次运行已经读过哪些密钥（`secret.read` 审计只记「第一次」，见 markSecretRead）。 */
+  secretsRead?: Set<string>;
 }
 
 export function actionContextOf(action: ResolvedAction): RunActionContext {
@@ -136,6 +138,21 @@ export class RunContextStore {
     action.error = result.error;
     ctx.currentIndex = null;
     return action;
+  }
+
+  /**
+   * 记一条「这次运行读了这把密钥」。返回 true = 第一次读。
+   *
+   * 审计要答的是「这只插件这班碰过哪些钥匙」，不是「碰了几次」——
+   * 动作在循环里读同一把钥匙时，逐次记只会把日志刷成一屏噪声，等于没有审计。
+   */
+  markSecretRead(token: string, name: string): boolean {
+    const ctx = this.contexts.get(token);
+    if (!ctx) return true;
+    const seen = (ctx.secretsRead ??= new Set<string>());
+    if (seen.has(name)) return false;
+    seen.add(name);
+    return true;
   }
 
   addUsage(token: string, usage: RunUsage): void {

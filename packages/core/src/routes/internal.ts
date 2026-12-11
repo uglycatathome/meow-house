@@ -14,6 +14,7 @@ import type { AiService } from '../ai/aiService.js';
 import { ChangeError } from '../changes/guard.js';
 import type { ChangeService } from '../changes/service.js';
 import type { ConfigStore } from '../config/configStore.js';
+import { SecretNotFoundError } from '../config/namedSecrets.js';
 import { DataError, type DataService } from '../data/dataService.js';
 import type { OutboxService } from '../delivery/outbox.js';
 import { sendWithDeliverer } from '../delivery/senders.js';
@@ -23,7 +24,7 @@ import type { EventLog } from '../logs/logger.js';
 import { localDate, type LogStore } from '../logs/store.js';
 import type { HousePaths } from '../paths.js';
 import type { SseHub } from '../sse/hub.js';
-import { PermissionError, type Actor } from '../permissions/capabilities.js';
+import { assertSecret, PermissionError, type Actor } from '../permissions/capabilities.js';
 
 const writeSchema = z.object({
   zone: z.enum(['inbox', 'channels']),
@@ -713,6 +714,39 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
       return { content: renderPrompt(raw, action.params) };
     } catch {
       return { content: '' };
+    }
+  });
+
+  /**
+   * 读一把房主登记的密钥（清单里的 `secret:<名字>`）。
+   *
+   * 三条规则：
+   * 1. **先判权限，再查有没有这把钥匙**。反过来的话，「403 还是 404」就等于
+   *    把屋子里登记过哪些名字变成可以逐个试出来的信息；
+   * 2. 明文只走这条通道、不落任何日志：审计记名字，不记内容；
+   * 3. 同一次运行里重复读同一把钥匙只记一条（见 `RunContextStore.markSecretRead`）。
+   */
+  app.get('/api/internal/secret/:name', async (req: FastifyRequest, reply: FastifyReply) => {
+    const { name } = req.params as { name: string };
+    const ctx = contextOf(req, deps);
+    try {
+      assertSecret(actorOf(req, deps), name);
+      const secret = deps.config.resolveNamedSecret(name);
+      if (deps.runCtx.markSecretRead(tokenOf(req), name)) {
+        deps.logs?.record('secret.read', { name }, { agent: ctx.agentId, runId: ctx.runId });
+      }
+      return { secret };
+    } catch (error) {
+      if (error instanceof PermissionError) {
+        return reply
+          .code(403)
+          .send({ error: 'forbidden', capability: error.capability, message: error.message });
+      }
+      if (error instanceof SecretNotFoundError) {
+        return reply.code(404).send({ error: error.code, message: error.message });
+      }
+      // 剩下的多半是「密文解不开」（主密钥变了）：这是房主的配置问题，按统一错误体回
+      throw error;
     }
   });
 

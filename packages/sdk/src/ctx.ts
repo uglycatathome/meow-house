@@ -232,6 +232,22 @@ export const ctx = {
     return result.content;
   },
 
+  /**
+   * 读一把房主登记的密钥（清单里要有 `secret:<名字>`）。
+   *
+   * 拿到的是明文，用完就扔——**别写进日志、别写进 data、别塞进返回值**：
+   * 返回值会进运行记录，而密钥落进记录之后就再也说不清它流到哪了。
+   *
+   * 三种失败分得很清楚：
+   * - 403：清单里没声明这个名字（这是你该改插件的地方）；
+   * - 404：房主还没登记这个名字（这是要去找房主的地方）；
+   * - 其余：房主的配置解不开（钥匙换了），也不是你的错。
+   */
+  async secret(name: string): Promise<string> {
+    const result = await host<{ secret: string }>(`/secret/${encodeURIComponent(name)}`);
+    return result.secret;
+  },
+
   async getSources(query: { channel?: string; ids?: string[] }): Promise<SdkSource[]> {
     const params = new URLSearchParams();
     if (query.channel) params.set('channel', query.channel);

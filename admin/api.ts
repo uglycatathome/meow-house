@@ -176,6 +176,13 @@ export const adminApi = {
     request<{ ok: boolean }>('/api/config/deliverers', { method: 'PUT', body: JSON.stringify({ deliverers }) }),
   testDeliverer: (id: string, target: string) =>
     request<{ ok: boolean }>('/api/config/test/deliverer', { method: 'POST', body: JSON.stringify({ id, target }) }),
+  /** 插件用 `secret:<名字>` 读的那一本；只回掩码，明文不回面板。 */
+  secrets: () =>
+    request<{ secrets: Array<{ name: string; note: string; masked: string; configured: boolean }> }>(
+      '/api/config/secrets',
+    ),
+  saveSecrets: (secrets: Array<{ name: string; value?: string; note?: string }>) =>
+    request<{ ok: boolean }>('/api/config/secrets', { method: 'PUT', body: JSON.stringify({ secrets }) }),
   users: () => request<Array<{ username: string; display_name: string; role: string; status: string }>>('/api/users'),
   createUser: (payload: unknown) => request<{ username: string }>('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
   updateUser: (username: string, payload: unknown) =>

@@ -189,3 +189,85 @@ describe('ConfigStore', () => {
     expect(store.getSubscription('u')!.target).toBe('a@b.co');
   });
 });
+
+/**
+ * `config/secrets.md`：插件用 `secret:<名字>` 读的那一本。
+ *
+ * 这几条钉的是「本子本身」的性质——名字必须是房主登记得起的形状、重名要在写之前拦掉、
+ * 留空表示沿用旧密文。运行期的权限判定在 `tests/core/routes/secretAccess.test.ts`。
+ */
+describe('命名密钥', () => {
+  const seed = async () => {
+    const paths = await makeTempRoot('meow-test-secret-');
+    await writeConfig(
+      paths.root,
+      'channels.md',
+      ['schema: 1', 'kind: channels', 'channels:', '  - id: c1', '    title: 频道', '    zone: channels', '    retention: normal'].join('\n'),
+    );
+    await writeConfig(
+      paths.root,
+      'providers.md',
+      ['schema: 1', 'kind: providers', 'providers:', '  - id: p', '    base_url: https://api.example.com/v1', '    api_key_enc: x', '    default_model: m'].join('\n'),
+    );
+    return paths;
+  };
+
+  it('文件不存在就是「一把都没登记」，不是报错', async () => {
+    const paths = await seed();
+    const store = new ConfigStore({ paths, secret: MASTER });
+    await store.loadAll();
+    expect(store.listNamedSecrets()).toEqual([]);
+    expect(() => store.resolveNamedSecret('push-key')).toThrow(/config\/secrets\.md/);
+  });
+
+  it('加载、掩码、按名字取明文；解不开只标 configured=false 不整体抛', async () => {
+    const paths = await seed();
+    await writeConfig(
+      paths.root,
+      'secrets.md',
+      [
+        'schema: 1',
+        'kind: secrets',
+        'secrets:',
+        '  - name: push-key',
+        `    value_enc: "${encryptSecret('sk-live-0123456789abcd', MASTER)}"`,
+        '    note: 推送用',
+        '  - name: stale-key',
+        '    value_enc: REPLACE_ME',
+      ].join('\n'),
+    );
+
+    const store = new ConfigStore({ paths, secret: MASTER });
+    await store.loadAll();
+
+    expect(store.listNamedSecrets()).toEqual([
+      { name: 'push-key', note: '推送用', masked: 'sk-****abcd', configured: true },
+      { name: 'stale-key', note: '', masked: '***', configured: false },
+    ]);
+    expect(store.resolveNamedSecret('push-key')).toBe('sk-live-0123456789abcd');
+    expect(() => store.resolveNamedSecret('stale-key')).toThrow(/密文/);
+  });
+
+  it('写：留空沿用旧密文；新建必须给一次明文；重名与非法名字写不进去', async () => {
+    const paths = await seed();
+    const store = new ConfigStore({ paths, secret: MASTER });
+    await store.loadAll();
+
+    await store.saveNamedSecrets([{ name: 'push-key', value: 'first-value', note: '推送用' }]);
+    expect(store.resolveNamedSecret('push-key')).toBe('first-value');
+
+    // 只改备注：不回显明文，也不该把钥匙冲掉
+    await store.saveNamedSecrets([{ name: 'push-key', note: '改了备注' }]);
+    expect(store.resolveNamedSecret('push-key')).toBe('first-value');
+    expect(store.listNamedSecrets()[0]!.note).toBe('改了备注');
+
+    await expect(store.saveNamedSecrets([{ name: 'another-key' }])).rejects.toThrow(/还没有内容/);
+    await expect(
+      store.saveNamedSecrets([
+        { name: 'dup', value: 'a' },
+        { name: 'dup', value: 'b' },
+      ]),
+    ).rejects.toThrow(/重复/);
+    await expect(store.saveNamedSecrets([{ name: 'Bad Name', value: 'a' }])).rejects.toThrow();
+  });
+});

@@ -170,7 +170,7 @@ misfire / maxTokens / maxOutputBytes / maxMemoryBytes）、`ai`（provider / mod
 | `data:read:<模式>` | 读这些频道的数据 | `DataService` |
 | `data:write:<模式>` | 往这些频道写 | `DataService` |
 | `ai:call` | 调模型（**花房主的钱**） | `AiService`，**发请求之前**就拒 |
-| `secret:<名字>` | 读一个密钥 | 尚未接通（见 §9） |
+| `secret:<名字>` | 读房主登记的**那一把**密钥 | 内部路由的 `assertSecret`，见下 |
 | `net:<url 前缀>` | 出网（只拦 TCP，见 §9） | 子进程里的闸门 |
 | `outbox:read` / `write` / `deliver` | 查队列 / 入队 / **真发出去** | `Outbox`，三档分开 |
 
@@ -181,6 +181,40 @@ misfire / maxTokens / maxOutputBytes / maxMemoryBytes）、`ai`（provider / mod
 - **权限串写错会安装失败**（`meow plugin add` 会逐条解析）。写错的权限不会「忽略掉」，
   因为在安装时假装看不见，比装不上更糟。
 - **清单里写的权限是给人看的**；运行时数据权限以 `action.md` 的 `io` 为准。
+
+### 4.1 `secret:`：读房主给的一把钥匙
+
+```json
+"permissions": ["secret:push-key", "net:https://push.example.com"]
+```
+
+```ts
+const token = await ctx.secret('push-key');   // 明文；读不到就抛错，不会给你空串
+```
+
+**读的是哪个本子。** `config/secrets.md`——房主在控制台「插件密钥」页登记的名字。
+它和 `providers.md` 的 `api_key`、`deliverers.md` 的密码**不是一回事**，后者只在内核里用：
+
+| 凭据 | 内核用它做什么 | 你该用的途径 |
+| --- | --- | --- |
+| provider 的 `api_key` | 替猫花钱调模型 | `ai:call`（配额、账本、预算闸都在中间） |
+| 投递器的口令 / sendkey | 把队列里的信真送出去 | `outbox:deliver`（走队列，留记录） |
+| `config/secrets.md` 里的命名密钥 | **只给插件看** | `ctx.secret('<名字>')` |
+
+分开的理由很实：给了你 provider key，你就能绕开配额与账本直接打模型；给了你 SMTP 口令，
+你就能绕开队列直接发信。这两条中间层是房主愿意装第三方插件的前提，不能因为「方便」拆掉。
+
+**三条硬规则：**
+
+- **只认精确名字，没有 `secret:*`。** 名字是小写字母数字加 `.` `_` `-`（`SECRET_NAME_PATTERN`）。
+  写成 `secret:*` 或带大写/空格会在安装时报「读不懂的权限」——那不是严格癖，
+  是这三种写法运行时永远匹配不上，装了也读不到。
+- **403 与 404 的含义不同。** 403 = 你清单里没声明这个名字（**改你的插件**）；
+  404 = 房主还没登记这个名字（**去找房主**，别改代码）。
+- **读到了就只在你这个进程里。** 内核不把密钥写进任何日志，同一班读同一把也只记一条
+  `secret.read`（名字，不含内容）。但**你把它打进 `console.log` 就是你的责任**——
+  标准输出会进运行记录，而记录是要落盘的。
+
 
 ---
 
@@ -206,6 +240,7 @@ export default async function step() {
 | 数据 | `readData` `writeData` |
 | 日志与状态 | `log` `setState`（3D 小屋里的动作）`logs.query` `logs.summary` |
 | 模型 | `callAI` `prompt`（纯提示词动作由 SDK 代调）`getSources` |
+| 密钥 | `secret`（清单里要先声明 `secret:<名字>`，见 §4.1） |
 | 收件箱 | `subscriptions` `sentDigests` `outbox.enqueue` `enqueueOrReplace` `pending` `get` `deliver` |
 | 记忆 | `memory.read` / `memory.write` |
 | 协作 | `agents.list` / `inspect` / `fix` / `proposeChange`、`actions.list` / `source` / `proposeChange` |
@@ -281,7 +316,9 @@ fixtures/
 2. **插件能直接读写文件系统。** 子进程里 `import 'node:fs'` 是通的：`data:`/`io` 是
    「走 ctx 的插件」的闸门，不是沙箱。同理 `node:child_process` 也能起进程。
    真要收紧得靠容器 + 挂载卷 + seccomp，不在代码这一层。
-3. **`secret:` 尚未接通**：投递器现在从配置解密，不经过插件。
+3. **给了你密钥，就管不住你拿它做什么。** `secret:` 只保证「没声明的名字读不到」，
+   读到的明文到你进程里之后，你可以拿它调接口、也可以转手发给别人。所以房主该只给
+   最小的一把（一把推送 token，而不是整套账号的口令）。
 4. **v1 的猫仍需要房主手写台词**：协议 v1 没有 `copy` 字段，这只猫的房间 / 招呼语
    只能进 `web/cat-copy.js`；v2 的猫自带，装到哪座小屋都带着（见 §3 的「写一只猫」）。
 5. **没有签名**：装的是谁写的、有没有被换过，只靠 npm 的 integrity 与你自己的判断。

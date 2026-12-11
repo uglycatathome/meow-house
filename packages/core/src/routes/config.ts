@@ -53,6 +53,34 @@ export function registerConfigRoutes(
 
   app.get('/api/config/site', { preHandler }, async () => deps.config.getSite());
 
+  /**
+   * 命名密钥（插件用 `secret:<名字>` 读的那一本）。
+   *
+   * 列表只回掩码：**明文只往插件那边走一次**，面板永远拿不到全值——
+   * 否则「谁能看密钥」就从「插件声明 + 房主登记」退化成「谁有后台账号」。
+   */
+  app.get('/api/config/secrets', { preHandler }, async () => ({
+    secrets: deps.config.listNamedSecrets(),
+  }));
+
+  app.put('/api/config/secrets', { preHandler }, async (req) => {
+    const body = z
+      .object({
+        secrets: z.array(
+          z.object({
+            name: z.string().min(1),
+            // 留空 = 沿用旧密文（与 provider 的 api_key 同一条约定）
+            value: z.string().optional(),
+            note: z.string().optional(),
+          }),
+        ),
+      })
+      .parse(req.body);
+    await deps.config.saveNamedSecrets(body.secrets);
+    await deps.reload.reloadConfig();
+    return { ok: true };
+  });
+
   app.put('/api/config/providers', { preHandler }, async (req) => {
     const body = z
       .object({

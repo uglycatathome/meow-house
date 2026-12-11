@@ -13,7 +13,7 @@ import { parsePermission, PermissionSet } from '@meow-house/sdk';
  * 清单里的 `data:write:{{channelPrefix}}-invest` 是**模板**——安装时要给用户看
  * 「它会写 invest 那一族频道」，而运行时只有参数填完才知道具体是哪个频道。
  * 所以运行时以 `ResolvedAction.io`（已展开）为准，清单的 data 串只用于展示授权清单。
- * 其余能力（`ai:call` / `net:` / `outbox:`）没有模板，直接读清单。
+ * 其余能力（`ai:call` / `net:` / `outbox:` / `secret:`）没有模板，直接读清单。
  *
  * ## 没有清单的插件是「内核信任的」
  *
@@ -117,6 +117,18 @@ export class CapabilitySet {
     return this.permissions.canCallAi();
   }
 
+  /**
+   * 能不能读**这一把**命名密钥。
+   *
+   * 只认精确名字（不认 `*`）：`secret:*` 等于「房主登记过的钥匙我全要」，
+   * 是这份权限表里唯一无法用「少写一项就做不到」兜住的那种授权，所以干脆不给这个写法
+   * ——名字里也不允许出现 `*`（见 `namedSecrets.ts` 的 SECRET_NAME_PATTERN）。
+   */
+  canUseSecret(name: string): boolean {
+    if (this.trusted) return true;
+    return this.permissions.canUseSecret(name);
+  }
+
   canReach(url: string): boolean {
     if (this.trusted) return true;
     return this.permissions.canReach(url);
@@ -171,7 +183,7 @@ function wildcard(pattern: string, value: string): boolean {
 }
 
 /* ------------------------------------------------------------------ *
- * 三个断言：唯一的抛错入口，服务层与路由都从这里走
+ * 四个断言：唯一的抛错入口，服务层与路由都从这里走
  * ------------------------------------------------------------------ */
 
 export function assertDataRead(actor: Actor, channel: string): void {
@@ -211,5 +223,22 @@ export function assertOutbox(actor: Actor, action: 'read' | 'write' | 'deliver',
     `outbox:${action}`,
     target,
     `${actor.agentId} 没有 outbox:${action} 权限（目标 ${target}）`,
+  );
+}
+
+/**
+ * 读密钥的闸门。
+ *
+ * 与另外三条一样只在这里抛错，而且是**先判权限再查有没有这把钥匙**：
+ * 顺序反过来的话，「没有权限」与「房主没配这个名字」会给出不同的错误，
+ * 等于把「这个屋子里登记了哪些密钥」变成可以逐个试出来的信息。
+ */
+export function assertSecret(actor: Actor, name: string): void {
+  if (actor.capabilities.canUseSecret(name)) return;
+  throw new PermissionError(
+    actor.agentId,
+    'secret',
+    name,
+    `${actor.agentId} 无权读取密钥 ${name}（清单里没有 secret:${name}）`,
   );
 }
