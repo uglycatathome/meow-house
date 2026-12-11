@@ -1,36 +1,50 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { format as formatArgs } from 'node:util';
-import { build } from 'esbuild';
-import {
-  currentBinding,
-  runPromptAction,
-  withRunBinding,
-  type HostCall,
-  type RunBinding,
-} from '../../../sdk/src/index.js';
+import { fileURLToPath } from 'node:url';
+import { build, type Plugin } from 'esbuild';
+import type { HostCall } from '../../../sdk/src/index.js';
+import { pluginMemoryError } from './quota.js';
 import type { ActionExecutor, ActionHandler, ActionRunHooks } from './runner.js';
-import type { ResolvedAction } from './types.js';
+import type { CatState, ResolvedAction } from './types.js';
+import type { ChildToHost, HostToChild, StartSpec } from './child/protocol.js';
 
 /**
- * 进程内动作执行器。
+ * 子进程动作执行器（P4）。
  *
- * 老仓这条链是「esbuild 打 `run.mjs` → 子进程 + 一次性 token → 动作经 HTTP 打回内核」。
- * 这里保留前后两半，去掉中间那个进程：
- * - **还是要打包**：动作是 TS，直接 `import()` 不了；而且打包顺带把 `./fetchers.js`
- *   这类相对依赖一起收进来，动作目录可以整块搬过来。
- * - **还是要回内核**：动作只通过 `ctx` 说话，`ctx` 走运行绑定里的 `call`，
- *   这里把它接到 `app.inject()` —— 走的是**真正的内部路由**（含 io 校验、
- *   `internal.denied` 记录、角色闸），不是另写一套旁路。
+ * 每一步动作 = 一个独立产物 + 一个独立子进程 + 一张一次性票，串行：
+ * 上一个退出才起下一个。相比 P1–P3 的进程内执行，换掉的是**在哪里跑**，
+ * 动作代码、`ctx` 的形状、内部路由一行都没动。
  *
- * P4 换回子进程时，要改的只有 `call` 的实现（inject → fetch）和 token 的下发方式，
- * 动作代码与内部路由都不用动。
+ * ## 三条链路，别混
+ *
+ * ```
+ * 运行器 ──(hooks)──▶ 本执行器 ──spawn──▶ node harness.mjs ──import──▶ 动作产物
+ *                          │                    │
+ *                          │◀──── IPC ──────────┘  call / stdout / state / rss
+ *                          ▼
+ *                  宿主 host.call(token, path)  ──▶ app.inject() ──▶ /api/internal/*
+ * ```
+ *
+ * - **打包**：动作是 TS，且用 `import './x.js'` 这种 Node 风格相对导入，不打包 import 不了；
+ *   产物名带目录指纹，改脚本立刻换产物（Node 的模块缓存按 URL 命中）。
+ * - **通信**：走 IPC，不走 HTTP。宿主不必 listen，不用占端口；票留在宿主。
+ * - **闸门**：`net:` 在子进程里真拦（见 `child/netGuard.ts`），`memory:` 量的是这个
+ *   子进程自己（见下）。
+ *
+ * ## 内存为什么终于「按插件」了
+ *
+ * P3 的 `memory` 量的是整个内核进程的 RSS：别的猫、日志缓冲、esbuild 都在里面，
+ * 只能当粗粒度熔断。现在每个动作一个进程，宿主收子进程自报的 `rss`，取峰值去比
+ * `agent.md` 的 `maxMemoryBytes`——这才是「这只插件最多 200MB」。
+ *
+ * ## 失败隔离
+ *
+ * 子进程崩（异常退出 / 被 OOM 杀 / 直接 `process.exit`）不会带走内核：
+ * 这一步判失败，`onError` 决定整班停不停。步骤之间因此天然互不污染。
  */
-
-const CAPTURE = Symbol.for('meow-house.console-capture');
 
 export interface ExecutorHost {
   /** 用一次性 run token 调内部路由；`p` 是不带 `/api/internal` 前缀的路径 */
@@ -42,23 +56,36 @@ export interface ScriptExecutorOptions {
   cacheDir: string;
   /** SDK 入口，默认按本模块位置推断（dev 取 .ts，构建产物取 .js） */
   sdkEntry?: string;
+  /**
+   * 子进程的工作目录，默认 `process.cwd()`。
+   * 有插件靠「从 cwd 往上找 package.json」定位仓库根（投资那几只），
+   * 所以装配层应当把它设成房根，否则插件会按内核被启动的目录去猜。
+   */
+  cwd?: string;
+  /**
+   * 兜底强杀：等不到 `done` 也不等运行器的截止点时，最多等这么久。
+   * 正常运行由运行器给的 `deadlineAt` 主导，这里只是防「宿主自己也算错」。
+   */
+  hardTimeoutMs?: number;
 }
 
-/** 一次运行里 console.log 的输出归到当前动作，别让它串到别的运行里去。 */
-function ensureConsoleCapture(): void {
-  const bag = globalThis as unknown as Record<symbol, boolean | undefined>;
-  if (bag[CAPTURE]) return;
-  bag[CAPTURE] = true;
-  const original = console.log.bind(console);
-  console.log = (...args: unknown[]): void => {
-    const binding = currentBinding();
-    // 没有运行绑定时照常打给终端：内核自己的日志不能被吞掉
-    if (!binding) {
-      original(...args);
-      return;
-    }
-    binding.stdout(formatArgs(...args));
-  };
+/** 默认兜底时限；运行器给了 deadline 就用运行器的（更早）。 */
+const DEFAULT_HARD_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** 截止点到了之后再留一点余量才杀：让运行器先记下「超时」，杀进程只是收尾。 */
+const KILL_GRACE_MS = 250;
+
+/**
+ * 给子进程发报文。通道已经断（子进程正好退出）时静默丢弃：
+ * 那不是错误，是竞态——真正的结论由 `exit` / `done` 决定。
+ */
+function post(child: ChildProcess, message: HostToChild): void {
+  if (!child.connected) return;
+  try {
+    child.send(message);
+  } catch {
+    // 通道刚关，忽略
+  }
 }
 
 function resolveSdkEntry(): string {
@@ -70,6 +97,21 @@ function resolveSdkEntry(): string {
   const found = candidates.find((candidate) => existsSync(candidate));
   if (!found) {
     throw new Error(`找不到 @meow-house/sdk 入口（试过 ${candidates.join(' / ')}）`);
+  }
+  return found;
+}
+
+/**
+ * 引导程序的入口。dev 里是 `.ts`，构建产物里是编译后的 `.js`——
+ * 两种都由 esbuild 现打成一个自包含的 `.mjs` 再交给 `node`，
+ * 所以「开发能跑、`node dist/...` 跑不起来」这类问题不会在这里出现。
+ */
+function resolveHarnessEntry(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [path.join(here, 'child', 'harness.ts'), path.join(here, 'child', 'harness.js')];
+  const found = candidates.find((candidate) => existsSync(candidate));
+  if (!found) {
+    throw new Error(`找不到插件子进程引导程序（试过 ${candidates.join(' / ')}）`);
   }
   return found;
 }
@@ -101,10 +143,58 @@ async function fingerprint(dir: string): Promise<string> {
   return hash.digest('hex').slice(0, 16);
 }
 
+/**
+ * 子进程能看见的环境变量：**白名单**。
+ *
+ * 老仓把整个 `process.env` 传给动作进程，`MEOW_SECRET`（`*_enc` 的解密钥匙）因此
+ * 落在一个只该有「这次运行」权限的进程里。现在只留运行 Node/Windows 必需的那几个，
+ * 加一个标记位。要传东西给插件请走 `ctx`，不要走环境变量。
+ */
+function childEnv(): NodeJS.ProcessEnv {
+  const keep = [
+    'PATH',
+    'Path',
+    'SystemRoot',
+    'SYSTEMROOT',
+    'windir',
+    'ComSpec',
+    'PATHEXT',
+    'TEMP',
+    'TMP',
+    'HOME',
+    'USERPROFILE',
+    'APPDATA',
+    'LOCALAPPDATA',
+    'LANG',
+    'LC_ALL',
+    'TZ',
+    'NUMBER_OF_PROCESSORS',
+  ];
+  const env: NodeJS.ProcessEnv = { MEOW_PLUGIN_PROCESS: '1' };
+  for (const key of keep) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
 export class ScriptActionExecutor implements ActionExecutor {
+  /**
+   * 内存配额由本执行器在子进程里量（`runner.ts` 看到这个标记就不再量内核 RSS）。
+   * 这就是 P3 留下的那个洞的封口。
+   */
+  readonly memoryQuota = 'plugin' as const;
+
   private readonly cacheDir: string;
+  private readonly runtimeDir: string;
   private readonly sdkEntry: string;
+  private readonly cwd: string;
+  private readonly hardTimeoutMs: number;
   private host: ExecutorHost | null = null;
+  /** 在飞/存活子进程：装配层 `dispose()` 时统一收尸，别留孤儿进程跑定时器。 */
+  private readonly live = new Set<ChildProcess>();
+  private harnessFile: string | null = null;
+  private harnessJob: Promise<string> | null = null;
   /**
    * 同一个产物正在打包时的在飞任务。
    *
@@ -112,58 +202,58 @@ export class ScriptActionExecutor implements ActionExecutor {
    * 同时 build：esbuild 写同一个文件、另一个 import 读到半截，会偶发
    * 「模块不存在 / 语法错」。按 outfile 去重比加全局锁精确，也不挡不同动作并发。
    */
-  private readonly building = new Map<string, Promise<Record<string, unknown>>>();
+  private readonly building = new Map<string, Promise<string>>();
 
   constructor(options: ScriptExecutorOptions) {
     this.cacheDir = options.cacheDir;
+    // 引导程序住在缓存的兄弟目录：`<data>/.cache/runtime`，与动作产物分开，
+    // 免得清缓存的时候顺手把正在用的引导脚本删了
+    this.runtimeDir = path.join(path.dirname(options.cacheDir), 'runtime');
     this.sdkEntry = options.sdkEntry ?? resolveSdkEntry();
-    ensureConsoleCapture();
+    this.cwd = options.cwd ?? process.cwd();
+    this.hardTimeoutMs = options.hardTimeoutMs ?? DEFAULT_HARD_TIMEOUT_MS;
   }
 
   /**
    * 装配末尾调用：此刻 app 已建好、内部路由已挂。
-   * 不在这里直接依赖 Fastify 实例，留一层 `call`，P4 换实现时不用动执行器。
+   * 执行器不认识 Fastify，只认一个 `call`，换传输层（IPC / HTTP）不用动这里。
    */
   bindHost(host: ExecutorHost): void {
     this.host = host;
+  }
+
+  /** 关屋时收尸：还活着的子进程一律杀掉，别留定时器在后台。 */
+  dispose(): void {
+    for (const child of this.live) {
+      child.kill('SIGKILL');
+    }
+    this.live.clear();
   }
 
   resolve(action: ResolvedAction): ActionHandler | null {
     if (!action.scriptPath) {
       // 只有提示词的动作用同一套 ctx 走 AI，和 `runActions` 里的分支一致
       if (!action.promptPath) return null;
-      return (hooks) => this.run(action, hooks, () => runPromptAction(hooks.input));
+      return (hooks) => this.runOnce(action, hooks, 'prompt');
     }
-    return (hooks) =>
-      this.run(action, hooks, async () => {
-        const module = await this.load(action);
-        const fn = module.default;
-        if (typeof fn !== 'function') {
-          throw new Error(`action ${action.id} 的脚本没有 default 导出函数`);
-        }
-        return (fn as () => unknown)();
-      });
+    return (hooks) => this.runOnce(action, hooks, 'script');
   }
 
-  private async run(
+  private async runOnce(
     action: ResolvedAction,
     hooks: ActionRunHooks,
-    body: () => unknown | Promise<unknown>,
+    mode: 'script' | 'prompt',
   ): Promise<unknown> {
     if (!this.host) {
       // 装配漏了 bindHost 时不能假装成功：记录里要能看出是宿主没接上
       throw new Error('执行器没有接上宿主（bindHost 未调用）');
     }
-    const host = this.host;
-    const binding: RunBinding = {
-      agentId: hooks.agentId,
-      runId: hooks.runId,
-      token: hooks.runToken,
-      trigger: hooks.trigger,
-      chain: [...hooks.chain],
-      depth: hooks.depth,
-      parentRunId: hooks.parentRunId,
-      authorizedTargets: [...hooks.authorizedTargets],
+    const bundle = mode === 'script' ? await this.bundle(action) : null;
+    const harness = await this.ensureHarness();
+    const spec: StartSpec = {
+      bundle,
+      mode,
+      net: action.capabilities.netScope(),
       action: {
         id: action.id,
         name: action.name,
@@ -174,28 +264,204 @@ export class ScriptActionExecutor implements ActionExecutor {
         ai: action.ai,
         hasPrompt: Boolean(action.promptPath),
       },
-      input: hooks.input,
-      stdout: (line) => hooks.log(line),
-      setState: async (state) => hooks.setState(state as never),
-      call: host.call,
+      binding: {
+        agentId: hooks.agentId,
+        runId: hooks.runId,
+        trigger: hooks.trigger,
+        chain: [...hooks.chain],
+        depth: hooks.depth,
+        parentRunId: hooks.parentRunId,
+        authorizedTargets: [...hooks.authorizedTargets],
+        input: hooks.input,
+      },
+      memoryLimitBytes: hooks.memoryLimitBytes ?? 0,
     };
-    return withRunBinding(binding, body);
+    return this.execute(harness, spec, hooks, action);
+  }
+
+  /** 起子进程、跑完这一步。所有异常出口都归到「这一步失败」，不往上抛成整班崩。 */
+  private execute(
+    harness: string,
+    spec: StartSpec,
+    hooks: ActionRunHooks,
+    action: ResolvedAction,
+  ): Promise<unknown> {
+    const host = this.host!;
+    return new Promise<unknown>((resolve, reject) => {
+      const child = spawn(process.execPath, [harness], {
+        cwd: this.cwd,
+        env: childEnv(),
+        // stdin 关掉：插件不该在等人输入，也不该把 stdin 当数据源
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+        windowsHide: true,
+      });
+      this.live.add(child);
+
+      let settled = false;
+      let stderr = '';
+      let peakRss = 0;
+      let killedByDeadline = false;
+      const timers: NodeJS.Timeout[] = [];
+
+      const cleanup = (): void => {
+        for (const timer of timers) clearTimeout(timer);
+        timers.length = 0;
+        this.live.delete(child);
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill('SIGKILL');
+        }
+      };
+
+      const fail = (error: Error): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error);
+      };
+
+      const succeed = (value: unknown): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      };
+
+      const stderrNote = (): string => {
+        const text = stderr.trim();
+        if (!text) return '';
+        const tail = text.length > 600 ? `…${text.slice(-600)}` : text;
+        return `（stderr：${tail}）`;
+      };
+
+      // 子进程自己的 stdout：动作里 `console.log` 与 `process.stdout.write` 都到这里，
+      // 与 IPC 那条「结构化 stdout」同归运行记录的「标准输出」。
+      // 必须按行缓冲再发：一行的字节可能被切成两块，直接 push 会把一句话拆成两行
+      // （运行记录的摘要取最后一行，被拆断就成半句）。
+      let stdoutRest = '';
+      const flushStdout = (final: boolean): void => {
+        const parts = stdoutRest.split(/\r?\n/);
+        const rest = final ? '' : (parts.pop() ?? '');
+        for (const line of parts) {
+          if (line.trim().length > 0) hooks.log(line);
+        }
+        stdoutRest = rest;
+      };
+      child.stdout?.setEncoding('utf8');
+      child.stdout?.on('data', (chunk: string) => {
+        stdoutRest += chunk;
+        flushStdout(false);
+      });
+      child.stderr?.setEncoding('utf8');
+      child.stderr?.on('data', (chunk: string) => {
+        stderr = `${stderr}${chunk}`;
+        if (stderr.length > 8192) stderr = stderr.slice(-8192);
+      });
+
+      child.on('error', (error) => fail(new Error(`插件子进程起不来: ${error.message}`)));
+
+      // `close` 在 stdio 全关之后才来（`exit` 可能更早），这里补最后一截没换行的输出
+      child.on('close', () => flushStdout(true));
+
+      child.on('exit', (code, signal) => {
+        if (settled) return;
+        if (killedByDeadline) {
+          // 运行器那边已经记了「超时」，这里只是收尸
+          fail(new Error(`action ${action.id} 超时，插件子进程已被终止`));
+          return;
+        }
+        fail(
+          new Error(
+            `action ${action.id} 的插件子进程异常退出（code ${String(code)}, signal ${String(signal)}）${stderrNote()}`,
+          ),
+        );
+      });
+
+      child.on('message', (raw: unknown) => {
+        const message = raw as ChildToHost;
+        if (settled) return;
+        switch (message?.t) {
+          case 'stdout':
+            hooks.log(message.line);
+            return;
+          case 'state':
+            hooks.setState(message.state as CatState);
+            return;
+          case 'rss': {
+            peakRss = Math.max(peakRss, message.bytes);
+            const limit = spec.memoryLimitBytes;
+            if (limit > 0 && message.bytes > limit) {
+              // 主动杀掉，而不是等它自己跑完：内存配额的意义就是「现在打住」
+              child.kill('SIGKILL');
+              fail(pluginMemoryError(peakRss, limit));
+            }
+            return;
+          }
+          case 'call': {
+            const id = message.id;
+            void host
+              .call(hooks.runToken, message.path, {
+                ...(message.method ? { method: message.method } : {}),
+                ...(message.body === undefined ? {} : { body: message.body }),
+              })
+              .then(
+                (value) => {
+                  if (!settled) post(child, { t: 'call-result', id, ok: true, value });
+                },
+                (error: unknown) => {
+                  if (!settled) {
+                    post(child, {
+                      t: 'call-result',
+                      id,
+                      ok: false,
+                      error: error instanceof Error ? error.message : String(error),
+                    });
+                  }
+                },
+              );
+            return;
+          }
+          case 'done':
+            if (message.ok) succeed(message.value);
+            else {
+              const detail = stderrNote();
+              const text = detail ? `${message.error.message}${detail}` : message.error.message;
+              fail(new Error(text));
+            }
+            return;
+          default:
+            return;
+        }
+      });
+
+      // 截止点：运行器会在同一时刻判「超时」，这里晚一点点动手，
+      // 让状态记成 timeout 而不是把超时算成 onError 能吞掉的一次普通失败
+      const deadline = hooks.deadlineAt ?? 0;
+      const hard = Date.now() + this.hardTimeoutMs;
+      const killAt = deadline > 0 ? Math.min(deadline + KILL_GRACE_MS, hard) : hard;
+      const timer = setTimeout(() => {
+        killedByDeadline = true;
+        child.kill('SIGKILL');
+      }, Math.max(killAt - Date.now(), 0));
+      timer.unref?.();
+      timers.push(timer);
+
+      post(child, { t: 'start', spec });
+    });
   }
 
   /**
-   * 打包并导入动作。
+   * 打包动作（同一份产物只打一次）。
    *
    * `bundle: true` 是必须的：动作里 `import './fetchers.js'` 用的是**带 .js 后缀的
    * TS 相对导入**（Node 的 ESM 习惯），不打包直接 import 会找不到文件。
    * SDK 也一起打进去——里面的 `ctx` 靠 `globalThis` 上的 ALS 槽位找运行绑定，
-   * 所以「打包进来的第二份副本」照样能看见内核设的绑定（见 `sdk/src/run.ts` 注释）。
+   * 所以「打包进来的第二份副本」照样能看见引导程序设的绑定。
    */
-  private load(action: ResolvedAction): Promise<Record<string, unknown>> {
+  private bundle(action: ResolvedAction): Promise<string> {
     const scriptPath = action.scriptPath!;
     const dir = path.dirname(scriptPath);
     // 每次都重新算指纹：改完脚本要能立刻生效，不能靠「进程重启」才对。
-    // 指纹便宜（只 readdir + stat），而产物名带指纹，Node 的模块缓存天然按 URL 命中，
-    // 没改动时同一次运行里重复 resolve 也只是 fs 走一遍 + 返回缓存模块。
+    // 指纹便宜（只 readdir + stat），而产物名带指纹，没改动时只是 fs 走一遍。
     return (async () => {
       const stamp = await fingerprint(dir);
       const outDir = path.join(this.cacheDir, action.id);
@@ -205,8 +471,7 @@ export class ScriptActionExecutor implements ActionExecutor {
       if (inflight) return inflight;
 
       const job = (async () => {
-        if (existsSync(outfile)) return (await import(pathToUrl(outfile))) as Record<string, unknown>;
-        const sdkEntry = this.sdkEntry;
+        if (existsSync(outfile)) return outfile;
         const result = await build({
           entryPoints: [scriptPath],
           outfile,
@@ -216,22 +481,13 @@ export class ScriptActionExecutor implements ActionExecutor {
           target: 'node20',
           logLevel: 'silent',
           // 只把 SDK 指到源码：其余依赖（node: 内置模块）由 platform: node 自动外置
-          plugins: [
-            {
-              name: 'meow-sdk',
-              setup(pluginBuild) {
-                pluginBuild.onResolve({ filter: /^(@meow-house|mimi-house)\/sdk$/ }, () => ({
-                  path: sdkEntry,
-                }));
-              },
-            },
-          ],
+          plugins: [this.sdkPlugin()],
         });
         if (result.errors.length > 0) {
           throw new Error(`打包 ${action.id} 失败: ${result.errors[0]?.text ?? '未知错误'}`);
         }
         if (!existsSync(outfile)) throw new Error(`打包 ${action.id} 没有产出 ${outfile}`);
-        return (await import(pathToUrl(outfile))) as Record<string, unknown>;
+        return outfile;
       })();
 
       this.building.set(outfile, job);
@@ -242,13 +498,67 @@ export class ScriptActionExecutor implements ActionExecutor {
       }
     })();
   }
+
+  /**
+   * 引导程序打包（每次进程启动只打一次）。
+   *
+   * 为什么也要打包：引导程序 import 的是同一份 SDK 源码，`node` 直接跑 `.ts`
+   * 在旧版本 Node 上会失败；打成一个 `.mjs` 之后 dev 与 dist 走同一条路。
+   * 指纹带上 SDK 入口的 mtime：改了 SDK 也要换产物，否则「改 SDK 不生效」。
+   */
+  private ensureHarness(): Promise<string> {
+    if (this.harnessFile) return Promise.resolve(this.harnessFile);
+    if (this.harnessJob) return this.harnessJob;
+    this.harnessJob = (async () => {
+      const entry = resolveHarnessEntry();
+      const [entryInfo, sdkInfo] = await Promise.all([stat(entry), stat(this.sdkEntry)]);
+      const stamp = createHash('sha1')
+        .update(`${entry}:${entryInfo.size}:${entryInfo.mtimeMs}`)
+        .update(`|${this.sdkEntry}:${sdkInfo.size}:${sdkInfo.mtimeMs}`)
+        .digest('hex')
+        .slice(0, 16);
+      await mkdir(this.runtimeDir, { recursive: true });
+      const outfile = path.join(this.runtimeDir, `harness-${stamp}.mjs`);
+      if (!existsSync(outfile)) {
+        const result = await build({
+          entryPoints: [entry],
+          outfile,
+          bundle: true,
+          format: 'esm',
+          platform: 'node',
+          target: 'node20',
+          logLevel: 'silent',
+          plugins: [this.sdkPlugin()],
+        });
+        if (result.errors.length > 0) {
+          throw new Error(`打包插件引导程序失败: ${result.errors[0]?.text ?? '未知错误'}`);
+        }
+      }
+      this.harnessFile = outfile;
+      return outfile;
+    })();
+    void this.harnessJob.catch(() => {
+      // 失败要能重试（比如磁盘满了一下），别把坏结果缓存成永久状态
+      this.harnessJob = null;
+    });
+    return this.harnessJob;
+  }
+
+  private sdkPlugin(): Plugin {
+    const sdkEntry = this.sdkEntry;
+    return {
+      name: 'meow-sdk',
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /^(@meow-house|mimi-house)\/sdk$/ }, () => ({ path: sdkEntry }));
+      },
+    };
+  }
 }
 
-function pathToUrl(file: string): string {
-  return pathToFileURL(file).href;
-}
-
-/** 读一份动作源码（调试/测试用）：不解包，直接读原文件。 */
+/**
+ * 读一份动作源码（调试/测试用）：不解包，直接读原文件。
+ * 注意它读的是**源码**，不是子进程实际加载的产物——产物在 `data/.cache/actions` 下。
+ */
 export async function readActionSource(action: ResolvedAction): Promise<string> {
   if (!action.scriptPath) return '';
   return readFile(action.scriptPath, 'utf8');

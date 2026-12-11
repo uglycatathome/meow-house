@@ -74,9 +74,10 @@ export function actionContextOf(action: ResolvedAction): RunActionContext {
  * 老仓每个动作跑在子进程里，只有 `MEOW_RUN_TOKEN`（一次性、只承载本次运行的权限），
  * 打 `/api/internal/*` 时靠它换回自己的 io / ai / 位置。
  *
- * P1 的动作是进程内跑的，走 `ActionRunHooks` 直接拿同样这些东西，不经过 HTTP；
- * 但运行器仍会把自己注册进来（`AgentRunner` 的 `runCtx` 选项），这样内部路由在
- * P4 换回子进程时不用改一行——现在就让它保持「有真上下文可解析」。
+ * P1–P3 的动作是进程内跑的，走 `ActionRunHooks` 直接拿同样这些东西，不经过 HTTP；
+ * P4 之后动作又回到了子进程，但**票不下发**：子进程只发「我要调 /data」，
+ * 由宿主把这张表里的 token 贴上去。于是它仍然是「一次性、只承载本次运行」的那张票，
+ * 只是不在插件进程手里——跑飞的插件既写不进日志，也伪造不了别的运行的身份。
  */
 export class RunContextStore {
   private readonly contexts = new Map<string, RunContext>();

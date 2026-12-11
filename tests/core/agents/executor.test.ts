@@ -10,8 +10,12 @@ import type { ResolvedAction } from '../../../packages/core/src/agents/types.ts'
 /**
  * 执行器单独验三件容易悄悄坏的事：
  * 1. 打包产物缓存必须跟着源码变——不然改了动作还是跑旧的，比报错更难查；
- * 2. 两次运行并发时各自的 `ctx.input` / token 不能串（ALS 的作用就在这）；
+ * 2. 两次运行并发时各自的 `input` 与 token 不能串（P4 起靠**两个独立子进程**，
+ *    进程内那套 ALS 已经不是隔离手段了，但这仍然是最容易退化的一处）；
  * 3. 只声明 prompt 的动作走同一套 ctx，不用另开一条通道。
+ *
+ * P4 之后这里的「执行器」是 `ScriptActionExecutor`：每一步真的 spawn 一个 `node`，
+ * 所以用例本身也顺带证明了「同一份产物可以被两个进程同时加载」。
  */
 
 const dirs: string[] = [];

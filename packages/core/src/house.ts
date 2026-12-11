@@ -61,9 +61,9 @@ export interface HouseOptions {
    */
   requireManifest?: boolean;
   /**
-   * 动作执行器。不传时用进程内的 {@link ScriptActionExecutor}（老格式 `main.ts`，
-   * 经内部路由拿宿主能力）。传了就用传进来的——测试里常传一个只做空转的假执行器，
-   * 用来把「装配对不对」和「动作实现有没有」分开验。
+   * 动作执行器。不传时用 {@link ScriptActionExecutor}：**每一步一个独立子进程**，
+   * 经 IPC + 真内部路由拿宿主能力。传了就用传进来的——测试里常传一个只做空转的
+   * 假执行器，用来把「装配对不对」和「动作实现有没有」分开验。
    */
   executor?: ActionExecutor;
   logger?: boolean;
@@ -109,8 +109,7 @@ export interface House {
  * 3. 路由最后挂——它们全都引用前面的实例。
  *
  * 这里**不起调度、不 listen**：谁调 `createHouse` 谁决定什么时候开始跑班次。
- * 老仓的启动入口必须等 listen 之后才起调度（子进程要打本机接口），新仓进程内执行
- * 没这个约束了，但顺序仍留在 `main.ts` 里显式表达，别埋进装配里。
+ * 顺序仍留在 `main.ts` 里显式表达，别埋进装配里。
  */
 export async function createHouse(options: HouseOptions): Promise<House> {
   const paths = options.paths ?? resolveHousePaths();
@@ -160,11 +159,16 @@ export async function createHouse(options: HouseOptions): Promise<House> {
   const logs = new EventLog(logStore, (message) => console.error('log write failed:', message));
   const ai = new AiService({ config, usage: new AiUsageLedger({ paths }), logs });
 
-  // 默认执行器：真跑动作脚本。宿主（app）还没建好，装配末尾再 bindHost。
-  // 传了 executor 就用传进来的（测试里的假执行器），不去动它的宿主。
+  // 默认执行器：真跑动作脚本，**每步一个子进程**。宿主（app）还没建好，
+  // 装配末尾再 bindHost。传了 executor 就用传进来的（测试里的假执行器），不去动它的宿主。
   const scriptExecutor = options.executor
     ? null
-    : new ScriptActionExecutor({ cacheDir: path.join(paths.data, '.cache', 'actions') });
+    : new ScriptActionExecutor({
+        cacheDir: path.join(paths.data, '.cache', 'actions'),
+        // 子进程的 cwd = 房根：有插件靠「从 cwd 往上找 package.json」定位仓库根，
+        // 让它们看到和内核一样的目录，别按内核被启动时所在的位置去猜
+        cwd: paths.root,
+      });
 
   const runner = new AgentRunner({
     paths,
@@ -283,7 +287,14 @@ export async function createHouse(options: HouseOptions): Promise<House> {
   // 动作脚本要调内部接口：此刻路由已挂完，把 inject 接到执行器的运行绑定上。
   // 走 inject 而不是真 HTTP，是为了让「权限」只有一份实现——动作和外部调用者
   // 过的是同一组路由、同一套 io 校验与 internal.denied 记录。
+  // 子进程发来的是「我要调 /data」，票由这里贴：插件进程自己拿不到票。
   scriptExecutor?.bindHost({ call: (token, p, callOptions) => injectInternal(app, token, p, callOptions) });
+
+  // 关屋要收尸：还活着的插件子进程一律杀掉，别留定时器在后台数内存
+  app.addHook('onClose', async () => {
+    scriptExecutor?.dispose();
+    options.executor?.dispose?.();
+  });
 
   return {
     app,
@@ -316,13 +327,16 @@ export async function createHouse(options: HouseOptions): Promise<House> {
 }
 
 /**
- * 动作脚本 → 内部路由的进程内通道。
+ * 插件子进程 → 内部路由的宿主侧通道。
  *
- * 用 `app.inject()` 而不是真 HTTP，有三个好处：不用先 listen（测试里能直接跑）、
- * 不占端口、不经过一次 TCP 编解码；同时它走的仍是完整请求生命周期——
- * `/api/internal` 的 token 钩子、io 校验、`internal.denied` / `internal.stale-token`
- * 记录一条不少。动作里看到的失败信息也按「状态码 + 响应体」给，和老仓 HTTP 版一致
- * （`ctx.outbox.get()` 正是靠 404 判断「没有这一封」）。
+ * 子进程把「我要调 /data」通过 IPC 发上来，这里用 `app.inject()` 替它发一次请求。
+ * 为什么还是 inject 而不是真 HTTP：
+ * - 不用先 listen（测试里 `createHouse()` 直接能跑动作）、不占端口、不经过 TCP 编解码；
+ * - 走的仍是**完整请求生命周期**：`/api/internal` 的 token 钩子、io 校验、
+ *   `internal.denied` / `internal.stale-token` 记录一条不少；
+ *   动作里看到的失败信息也按「状态码 + 响应体」给，和老仓 HTTP 版一致
+ *   （`ctx.outbox.get()` 正是靠 404 判断「没有这一封」）。
+ * - **票贴在这一侧**：子进程只知道路径，不知道 token。
  */
 async function injectInternal(
   app: FastifyInstance,

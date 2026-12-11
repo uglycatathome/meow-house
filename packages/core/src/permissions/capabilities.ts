@@ -1,4 +1,4 @@
-import { PermissionSet } from '../../../sdk/src/permissions.js';
+import { parsePermission, PermissionSet } from '../../../sdk/src/permissions.js';
 
 /**
  * 权限收敛层：**一份匹配器，三处单点闸门**。
@@ -120,6 +120,26 @@ export class CapabilitySet {
   canReach(url: string): boolean {
     if (this.trusted) return true;
     return this.permissions.canReach(url);
+  }
+
+  /**
+   * 联网范围（给子进程里那道闸门用）。
+   *
+   * 返回清单里 `net:` 的前缀串（`https://api.example.com` 这一截）；
+   * `null` = 没有清单、内核信任的插件，闸门不装。
+   * 空数组 = 声明了插件身份但一条 net 都没给 → 一个出口都不许。
+   *
+   * 与 {@link canReach} 的区别：那个回答「这个 URL 行不行」，这个回答
+   * 「把这个插件放进子进程时该给它多大出口」——子进程里提前不知道会访问哪些 URL。
+   */
+  netScope(): string[] | null {
+    if (this.trusted) return null;
+    const scope: string[] = [];
+    for (const raw of this.permissions.list()) {
+      const permission = parsePermission(raw);
+      if (permission?.type === 'net') scope.push(permission.url);
+    }
+    return scope;
   }
 
   canOutbox(action: 'read' | 'write' | 'deliver'): boolean {

@@ -5,8 +5,9 @@ import { currentBinding, type HostCallOptions, type RunBinding } from './run.js'
  * 动作脚本用的上下文，形状与老仓 `mimi-house/sdk` 的 `ctx` **逐项对齐**。
  *
  * 差别只在实现：老仓每个动作是子进程，`ctx` 是 HTTP 客户端（`MIMI_API` + `MIMI_TOKEN`）；
- * 这里所有调用都走「运行绑定」里的 `call`。内核在进程内把它接到 `app.inject()`，
- * P4 把动作放回子进程时，子进程里的绑定换成真 HTTP —— 动作代码一行不改。
+ * 这里所有调用都走「运行绑定」里的 `call`。P4 之后动作又跑在子进程里，但那条 `call`
+ * 接的是 **IPC**：子进程说「我要调 /data」，宿主贴上一次性的票、用 `app.inject()`
+ * 走真内部路由。所以 `ctx` 面与老仓逐项一致，传输层换了两轮，动作代码一行没改。
  *
  * 刻意保留的怪癖（都是老仓踩出来的，改了就变行为）：
  * - `ctx.input` 是**上一步的输出**，不同步变化；

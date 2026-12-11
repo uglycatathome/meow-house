@@ -6,10 +6,12 @@ import type { AgentMetaV3, RunUsage } from './types.js';
  * `timeout / tokens / outputBytes / memory` 各自在**动作边界**上判，超限只挂当前这一步，
  * 由 `onError` 决定继续还是中止整班——这是「一只猫跑飞不该拖垮整班」的落点。
  *
- * 一个必须说清的局限：**进程内运行时，`memory` 量的是整个内核进程的 RSS**。
- * 内核自己、别的猫、日志缓冲都在里面，所以它只能当粗粒度熔断（>1GB 就说明有东西
- * 漏了），不能当「这只插件最多用 200MB」的隔离。真正的按插件计量要等 P4 的独立子进程，
- * 届时把 `rss()` 换成读子进程的 `peakRss`，这个类不用改。
+ * `memory` 有两种计量口径，别混：
+ * - **按插件（P4 起，默认）**：动作跑在独立子进程里，量的是**那个子进程的 RSS 峰值**
+ *   （`executor.ts` 收子进程自报的 `rss`）。这才对得上「这只插件最多 200MB」。
+ * - **按内核（P3 遗留，仅进程内执行器）**：量的是整个内核进程的 RSS，
+ *   别的猫、日志缓冲、esbuild 都在里面，只能当粗粒度熔断（>1GB 说明有东西漏了）。
+ * 运行器看 `ActionExecutor.memoryQuota` 决定走哪条，不靠猜。
  */
 
 export type QuotaKind = 'timeout' | 'tokens' | 'outputBytes' | 'memory';
@@ -54,6 +56,22 @@ function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)}KB`;
   return `${bytes}B`;
+}
+
+/**
+ * 按插件计量版的内存超限错误。
+ *
+ * 由执行器在子进程峰值超过上限时抛出（它手里只有上限，没有 `RunQuota`，
+ * 而这条文案必须和 `RunQuota.assertMemory` 的粗粒度版区分开——
+ * 运维看到「整个内核」和「插件子进程」得能分辨是哪一种）。
+ */
+export function pluginMemoryError(peakBytes: number, limitBytes: number): QuotaExceededError {
+  return new QuotaExceededError(
+    'memory',
+    peakBytes,
+    limitBytes,
+    `插件子进程峰值 RSS ${formatBytes(peakBytes)}，上限 ${formatBytes(limitBytes)}（按插件计量，子进程已终止）`,
+  );
 }
 
 export interface RunQuotaOptions {

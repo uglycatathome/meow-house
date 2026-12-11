@@ -17,8 +17,9 @@ export interface AgentRegistryOptions {
 /**
  * 猫名册：读 `agents/<id>/agent.md` → 校验 → 解析 action → 记住。
  *
- * **不做编译、不生成入口文件。** 老仓这里要 esbuild 打一个 `run.mjs` 出来给子进程跑，
- * 进程内执行没有这一步（P4 才把插件放回子进程，那时产物由构建管，不该由运行时写盘）。
+ * **不做编译、不生成入口文件。** 老仓这里要 esbuild 打一个 `run.mjs` 出来给子进程跑；
+ * 现在打包归执行器（`executor.ts`），产物落在 `data/.cache/actions/<id>/`，
+ * 名册只负责「读定义 + 校验」，不写盘。
  * 加载失败的错误按 id 记住，让面板能显示「这只猫为什么没上岗」，而不是整个名册清空。
  *
  * **品种唯一**：`breed`（清单里的 slug，没有清单时退回 `agent.md` 的中文品种）

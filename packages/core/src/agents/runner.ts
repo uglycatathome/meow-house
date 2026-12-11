@@ -132,6 +132,16 @@ export interface ActionHandler {
 export interface ActionExecutor {
   /** 返回 `null` 表示这一步只声明了 prompt 或此执行器不认识它，运行器会判失败而不是静默跳过。 */
   resolve(action: ResolvedAction): ActionHandler | null;
+  /**
+   * 内存配额由谁计量。
+   *
+   * - `plugin`：执行器在**独立子进程**里量（P4 的 `ScriptActionExecutor`），
+   *   运行器不再量内核 RSS——否则「别的猫吃了内存」会算在这只猫头上。
+   * - 不声明：进程内执行器，退回「量整个内核」的粗粒度熔断（P3 行为）。
+   */
+  readonly memoryQuota?: 'plugin';
+  /** 关屋时收尸（杀还活着的子进程）。进程内执行器不需要。 */
+  dispose?(): void;
 }
 
 /** action 能看到的全部宿主能力。**没有文件系统、没有环境变量**——与插件契约一致。 */
@@ -150,6 +160,18 @@ export interface ActionRunHooks {
    * P4 把它交给子进程（就是老仓的 `MIMI_TOKEN`）。
    */
   readonly runToken: string;
+  /**
+   * 整班的截止时刻（毫秒）。子进程执行器据此**真的杀掉**跑飞的动作——
+   * P1–P3 只能判负杀不掉（IO 已经发出去撤不回来），这是 P4 补上的那半边。
+   */
+  readonly deadlineAt?: number;
+  /** 整班超时秒数，超时文案要带它（运维靠「超时」两个字搜日志）。 */
+  readonly timeoutSec?: number;
+  /**
+   * 这只插件的内存上限（字节，0 = 不限）。子进程执行器自己量、自己杀；
+   * 进程内执行器会忽略它，运行器改用自己的 `RunQuota.assertMemory()`。
+   */
+  readonly memoryLimitBytes?: number;
   /** 追加一行到运行记录的「标准输出」 */
   log(message: string): void;
   addUsage(usage: RunUsage): void;
@@ -323,6 +345,9 @@ export class AgentRunner {
         parentRunId,
         authorizedTargets,
         runToken: token,
+        deadlineAt: deadline,
+        timeoutSec: agent.limits.timeoutSec,
+        memoryLimitBytes: quota.limits.maxMemoryBytes,
         action,
         get input() {
           return input;
@@ -349,8 +374,9 @@ export class AgentRunner {
 
       const handler = this.executor.resolve(action);
       try {
-        // 内存配额放在最前面：超了就别再起下一步，onError 决定整班走不走下去
-        quota.assertMemory();
+        // 内存配额放在最前面：超了就别再起下一步，onError 决定整班走不走下去。
+        // 子进程执行器自己量、自己杀，这里再量内核 RSS 只会把别人的账算到它头上。
+        if (this.executor.memoryQuota !== 'plugin') quota.assertMemory();
         if (!handler) {
           throw new Error(
             action.promptPath
@@ -593,9 +619,12 @@ export class AgentRunner {
   }
 
   /**
-   * 进程内超时：**只能判负，杀不掉**。Promise 已经跑起来的 IO 不会被撤回，
-   * 所以超时后要 `closed = true` 把它的 hooks 全部静音，否则它晚一步写进来的行
-   * 会落到下一份记录里。真正的强制终止留给 P4 的子进程模型。
+   * 超时判负。
+   *
+   * 这里只负责**记状态**：`Promise` 已经跑起来的 IO 撤不回来，所以超时后要
+   * `closed = true` 把它的 hooks 全部静音，否则它晚一步写进来的行会落到下一份记录里。
+   * **真终止**由执行器做：它拿到同样的 `deadlineAt`，到点 kill 子进程
+   * （P1–P3 做不到这件事，那时「超时」只是一句判词）。
    */
   private withDeadline<T>(work: Promise<T> | T, deadline: number): Promise<T | typeof DEADLINE> {
     const remaining = deadline - this.now().getTime();
