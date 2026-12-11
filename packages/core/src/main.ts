@@ -4,7 +4,7 @@ import { DELIVERY_AGENT } from './delivery/cron.js';
 import { startDeliveryWatchdog } from './delivery/watchdog.js';
 import { createHouse } from './house.js';
 import { verifyLock } from './plugins/lock.js';
-import { resolveHousePaths } from './paths.js';
+import { resolveHousePaths, resolveLockFile, resolvePluginsDir } from './paths.js';
 import path from 'node:path';
 
 /**
@@ -26,6 +26,14 @@ if (!SECRET) {
 
 // 本地开发默认绑回环，避免误暴露到局域网（线上由 Caddy 反代）
 const paths = resolveHousePaths();
+/**
+ * 插件目录：**部署时挂卷，本地在仓库里**。
+ * 校验与加载必须读同一个值——两个来源各自拼路径，迟早出现
+ * 「校验的是镜像里那份、跑的是卷上那份」，被改过的插件就这么上岗了。
+ */
+const pluginsDir = resolvePluginsDir(paths);
+/** 指纹清单也跟着插件走：产物在卷上，lock 必须在同一个卷上（见 `resolveLockFile`）。 */
+const lockFile = resolveLockFile(paths, pluginsDir);
 
 /**
  * 插件指纹核对。两类结果处置不同，别合并：
@@ -33,19 +41,19 @@ const paths = resolveHousePaths();
  * - **插件目录被删** → 记 error 继续启动。卸载是用户的合法动作；真正会影响谁，
  *   由名册在加载时逐只猫报「引用的 action 不存在」，这里只负责把事实喊出来。
  */
-const lock = await verifyLock(path.join(paths.root, 'plugins', 'builtin'), path.join(paths.root, 'plugins.lock.json'));
+const lock = await verifyLock(pluginsDir, lockFile);
 if (lock && lock.problems.length > 0) {
-  console.error('插件与 plugins.lock.json 不一致，拒绝启动：');
+  console.error(`插件与 ${path.basename(lockFile)} 不一致（目录：${pluginsDir}），拒绝启动：`);
   for (const line of lock.problems) console.error(`  - ${line}`);
   console.error('如果确实改过插件，跑 `npm run lock` 重新生成并在评审里说明原因。');
   process.exit(1);
 }
 if (lock && lock.missing.length > 0) {
-  console.error('以下插件不在 plugins/builtin 里（被卸载或没检出），相关猫会在名册里报错：');
+  console.error(`以下插件不在 ${pluginsDir} 里（被卸载或没检出），相关猫会在名册里报错：`);
   for (const line of lock.missing) console.error(`  - ${line}`);
 }
 
-const house = await createHouse({ secret: SECRET });
+const house = await createHouse({ secret: SECRET, paths, pluginsDir });
 
 const bootstrap = await ensureBootstrapAdmin({ store: house.config, paths: house.paths });
 if (bootstrap.created) {
@@ -70,6 +78,8 @@ await house.logStore.ensureRecentSummaries(2);
  */
 house.logs.record('system.reload', { kind: 'boot', ok: true, duration_ms: 0, errors: [] });
 house.logs.record('system.startup', {
+  // 插件可能在卷上：把「这次到底读了哪个目录」记下来，排障时不用猜
+  plugins_dir: pluginsDir,
   agents: house.registry.list().length,
   actions: house.library.list().length,
   errors: [...house.registry.errorList(), ...house.library.errorsList()].map((item) => `${item.id}: ${item.error}`),

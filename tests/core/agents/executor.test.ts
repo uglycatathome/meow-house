@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -103,7 +103,7 @@ describe('ScriptActionExecutor', () => {
     // 改内容并推进 mtime：真实改文件也会推 mtime，这里显式设一下免得文件系统精度不够
     await writeFile(script, 'export default async () => "v2";\n', 'utf8');
     const later = new Date(Date.now() + 5000);
-    await (await import('node:fs/promises')).utimes(script, later, later);
+    await utimes(script, later, later);
 
     const second = await executor.resolve(actionOf(script))!(
       hooksOf({ runId: 'r2', token: 't2', input: null, lines: [] }),
@@ -192,5 +192,74 @@ describe('ScriptActionExecutor', () => {
     await expect(
       executor.resolve(actionOf(script))!(hooksOf({ runId: 'r', token: 't', input: null, lines: [] })),
     ).rejects.toThrow('没有 default 导出');
+  });
+});
+
+/**
+ * P5 的「按 hash 增量构建」：产物指纹改成了**内容哈希**。
+ *
+ * 这套用例盯的是挂载卷场景下最容易骗人的两件事：
+ * - 容器重建 / rsync 之后**内容没变但 mtime 变了** → 不该重打（旧指纹会白重打一遍）；
+ * - 改了一个字符、大小没变、mtime 又恰好落在同一毫秒 → 必须重打（旧指纹会漏）。
+ */
+describe('产物指纹按内容算', () => {
+  async function filesOf(cache: string): Promise<string[]> {
+    const dir = path.join(cache, 'demo');
+    return (await readdir(dir)).filter((name) => name.endsWith('.mjs')).sort();
+  }
+
+  it('内容没变、mtime 变了：产物名不动（不重打）', async () => {
+    const root = await workspace();
+    const dir = path.join(root, 'demo');
+    await mkdir(dir, { recursive: true });
+    const script = path.join(dir, 'main.ts');
+    await writeFile(script, 'export default async () => "same";\n', 'utf8');
+
+    const cache = path.join(root, '.cache');
+    const executor = new ScriptActionExecutor({ cacheDir: cache });
+    executor.bindHost(fakeHost().host);
+
+    await executor.resolve(actionOf(script))!(hooksOf({ runId: 'r1', token: 't', input: null, lines: [] }));
+    const before = await filesOf(cache);
+    expect(before).toHaveLength(1);
+
+    // 只推 mtime（容器重建/resync 的典型效果）
+    const later = new Date(Date.now() + 60_000);
+    await utimes(script, later, later);
+
+    await executor.resolve(actionOf(script))!(hooksOf({ runId: 'r2', token: 't', input: null, lines: [] }));
+    expect(await filesOf(cache)).toEqual(before);
+  });
+
+  it('内容改一个字符、大小不变：产物换新，旧产物被清掉（只留当前指纹）', async () => {
+    const root = await workspace();
+    const dir = path.join(root, 'demo');
+    await mkdir(dir, { recursive: true });
+    const script = path.join(dir, 'main.ts');
+    const v1 = 'export default async () => "aaaa";\n';
+    const v2 = 'export default async () => "bbbb";\n';
+    expect(v1).toHaveLength(v2.length);
+    await writeFile(script, v1, 'utf8');
+
+    const cache = path.join(root, '.cache');
+    const executor = new ScriptActionExecutor({ cacheDir: cache });
+    executor.bindHost(fakeHost().host);
+
+    const first = await executor.resolve(actionOf(script))!(hooksOf({ runId: 'r1', token: 't', input: null, lines: [] }));
+    expect(first).toBe('aaaa');
+    const before = await filesOf(cache);
+
+    // 同样长度、不同内容，并且把 mtime **按回原值**：这是「只按大小+mtime 算」的盲区
+    const stamp = new Date('2026-01-01T00:00:00Z');
+    await utimes(script, stamp, stamp);
+    await writeFile(script, v2, 'utf8');
+    await utimes(script, stamp, stamp);
+
+    const second = await executor.resolve(actionOf(script))!(hooksOf({ runId: 'r2', token: 't', input: null, lines: [] }));
+    expect(second).toBe('bbbb');
+
+    const after = await filesOf(cache);
+    expect(after).toHaveLength(1);
+    expect(after).not.toEqual(before);
   });
 });

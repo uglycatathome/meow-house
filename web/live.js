@@ -8,7 +8,7 @@
 //
 // 连接管理：标签页隐藏时断开、恢复时重连；错误按 1s/2s/4s… 上限 30s 指数退避。
 
-import { FALLBACK_PORTRAIT, profileFor } from './cat-roster.js';
+import { FALLBACK_PORTRAIT, profileFor } from './roster.js';
 import { clipFor, describeAgent, isStationary, roomCodeFor } from './live-map.js';
 
 const RETRY_BASE_MS = 1000;

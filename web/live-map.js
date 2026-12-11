@@ -66,9 +66,9 @@ function clock(iso) {
 
 /** 把 snapshot 里的 agent + runtime 变成对话卡要用的文案。
  *
- * profile 是可选的静态名册条目（cat-roster.js）：给了就用它的招呼语和自我介绍。
+ * profile 是可选的静态名册条目（roster.js）：给了就用它的招呼语和自我介绍。
  * 自我介绍必须说清具体职责，这条文案写不进 agent.md（后端只存 name/role/breed），
- * 所以放在名册里，由 tests/web/catRoster.test.ts 保证六只猫都有、且和配置同名同职业。
+ * 所以留在 web/cat-copy.js 里，由 `npm run roster` 并进名册、`roster:check` 保证不漂移。
  */
 export function describeAgent(agent, runtime, profile) {
   const meta = agent.cat ?? {};

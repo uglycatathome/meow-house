@@ -23,7 +23,7 @@ import { EventBus } from './events/bus.js';
 import { HealthReporter } from './health/reporter.js';
 import { EventLog } from './logs/logger.js';
 import { LogStore } from './logs/store.js';
-import { resolveHousePaths, type HousePaths } from './paths.js';
+import { resolveHousePaths, resolvePluginsDir, type HousePaths } from './paths.js';
 import { registerActionRoutes } from './routes/actions.js';
 import { registerAgentRoutes } from './routes/agents.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -48,7 +48,8 @@ export interface HouseOptions {
   secret: string;
   /**
    * 插件目录（P2 起平铺：动作与猫住在同一个父目录，靠 `plugin.json` 的 kind 区分）。
-   * 默认 `<root>/plugins/builtin`。
+   * 不传就按 `MEOW_PLUGINS_DIR` → `<root>/plugins/builtin` 解析（见 `resolvePluginsDir`）：
+   * 部署时插件挂在卷上，本地开发仍在仓库里，两个消费者读同一个函数。
    */
   pluginsDir?: string;
   /** 单独特化时用；默认都等于 {@link pluginsDir} */
@@ -113,7 +114,8 @@ export interface House {
  */
 export async function createHouse(options: HouseOptions): Promise<House> {
   const paths = options.paths ?? resolveHousePaths();
-  const pluginsDir = options.pluginsDir ?? path.join(paths.root, 'plugins', 'builtin');
+  // 唯一解析口：显式参数 > MEOW_PLUGINS_DIR（部署时挂卷） > <root>/plugins/builtin
+  const pluginsDir = resolvePluginsDir(paths, options.pluginsDir);
   const usingDefaultDirs = options.agentsDir === undefined && options.actionsDir === undefined;
   const agentsDir = options.agentsDir ?? pluginsDir;
   const actionsDir = options.actionsDir ?? pluginsDir;

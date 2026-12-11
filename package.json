@@ -26,9 +26,12 @@
     "manifests:check": "tsx scripts/plugin-manifests.ts --check",
     "lock": "tsx scripts/plugin-lock.ts",
     "lock:check": "tsx scripts/plugin-lock.ts --check",
+    "roster": "tsx scripts/build-roster.ts",
+    "roster:check": "tsx scripts/build-roster.ts --check",
+    "verify:home": "tsx scripts/home-zero-api.ts",
     "boundary": "node scripts/boundary-check.mjs",
     "boundary:selftest": "node scripts/boundary-selftest.mjs",
-    "check": "npm run boundary && npm run typecheck && npm run manifests:check && npm run lock:check"
+    "check": "npm run boundary && npm run typecheck && npm run manifests:check && npm run lock:check && npm run roster:check"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

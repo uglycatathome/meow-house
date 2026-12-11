@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, type Plugin } from 'esbuild';
@@ -117,30 +117,59 @@ function resolveHarnessEntry(): string {
 }
 
 /**
- * 缓存键：动作目录里所有会被打进产物的文件的「相对路径 + 大小 + mtime」。
+ * 产物指纹：动作目录里所有会被打进产物的文件，**按内容**算（相对路径 + 字节数 + 内容）。
  *
- * 不用内容哈希是因为动作目录里可能有 `runs/`、`memory/` 这类不属于代码的文件，
- * 逐字节读一遍既慢又没必要；改名 / 改大小 / 改 mtime 任何一种都足以换掉产物名，
- * 而产物名带哈希，`import()` 天然拿到新模块。
+ * P5 改成内容哈希，是为了挂载卷场景（DEV-PLAN §七：插件外挂、按 hash 增量构建）：
+ * - 容器重建 / rsync 之后 mtime 变了但内容没变 → 不该重打（旧指纹会白重打一遍）；
+ * - 内容改了一个字符但大小不变、mtime 又恰好落在同一毫秒 → 必须重打（旧指纹会漏）。
+ *
+ * 跳过 `runs/`、`memory/`、`node_modules/`、`dist/`（运行期/依赖目录，与 lock 的口径一致），
+ * 否则每跑一班会换一次指纹。读这些文件很便宜（每个动作目录几十 KB），不值得为它加缓存——
+ * 缓存本身就是「改完不生效」的另一个来源。
  */
 async function fingerprint(dir: string): Promise<string> {
   const hash = createHash('sha1');
   async function walk(current: string, prefix: string): Promise<void> {
     const entries = await readdir(current, { withFileTypes: true });
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      if (entry.name.startsWith('.')) continue;
+      if (entry.name.startsWith('.') || RUNTIME_DIRS.has(entry.name)) continue;
+      const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
-        if (prefix === '' && (entry.name === 'runs' || entry.name === 'memory')) continue;
-        await walk(path.join(current, entry.name), `${prefix}${entry.name}/`);
+        await walk(full, `${prefix}${entry.name}/`);
         continue;
       }
       if (!/\.(ts|mts|js|mjs|json)$/.test(entry.name)) continue;
-      const info = await stat(path.join(current, entry.name));
-      hash.update(`${prefix}${entry.name}:${info.size}:${info.mtimeMs}\n`);
+      const body = await readFile(full, 'utf8');
+      // 长度分隔，避免「文件名拼起来正好等于另一份内容」那种碰撞
+      hash.update(`${prefix}${entry.name}\u0000${body.length}\u0000${body}\u0000`);
     }
   }
   await walk(dir, '');
   return hash.digest('hex').slice(0, 16);
+}
+
+/** 运行期目录：不进指纹，也不进产物（与 `plugins/lock.ts` 的 RUNTIME_DIRS 同一口径）。 */
+const RUNTIME_DIRS = new Set(['node_modules', 'dist', 'runs', 'memory']);
+
+/**
+ * 清掉同目录下不属于当前指纹的旧产物。
+ *
+ * 每次改插件都会多一份 `.mjs`；插件目录挂卷之后，这些产物落在 `data/.cache/`，
+ * 只增不删的话卷会慢慢长胖（P4 交接里记的第一条风险）。clean 失败不影响这一步执行，
+ * 最多是缓存多留一份——真正的正确性由「产物名带内容指纹」保证。
+ */
+async function pruneStale(outDir: string, keep: string): Promise<void> {
+  let entries: string[] = [];
+  try {
+    entries = await readdir(outDir);
+  } catch {
+    return;
+  }
+  await Promise.all(
+    entries
+      .filter((name) => name.endsWith('.mjs') && name !== keep)
+      .map((name) => rm(path.join(outDir, name), { force: true }).catch(() => undefined)),
+  );
 }
 
 /**
@@ -471,22 +500,25 @@ export class ScriptActionExecutor implements ActionExecutor {
       if (inflight) return inflight;
 
       const job = (async () => {
-        if (existsSync(outfile)) return outfile;
-        const result = await build({
-          entryPoints: [scriptPath],
-          outfile,
-          bundle: true,
-          format: 'esm',
-          platform: 'node',
-          target: 'node20',
-          logLevel: 'silent',
-          // 只把 SDK 指到源码：其余依赖（node: 内置模块）由 platform: node 自动外置
-          plugins: [this.sdkPlugin()],
-        });
-        if (result.errors.length > 0) {
-          throw new Error(`打包 ${action.id} 失败: ${result.errors[0]?.text ?? '未知错误'}`);
+        if (!existsSync(outfile)) {
+          const result = await build({
+            entryPoints: [scriptPath],
+            outfile,
+            bundle: true,
+            format: 'esm',
+            platform: 'node',
+            target: 'node20',
+            logLevel: 'silent',
+            // 只把 SDK 指到源码：其余依赖（node: 内置模块）由 platform: node 自动外置
+            plugins: [this.sdkPlugin()],
+          });
+          if (result.errors.length > 0) {
+            throw new Error(`打包 ${action.id} 失败: ${result.errors[0]?.text ?? '未知错误'}`);
+          }
+          if (!existsSync(outfile)) throw new Error(`打包 ${action.id} 没有产出 ${outfile}`);
         }
-        if (!existsSync(outfile)) throw new Error(`打包 ${action.id} 没有产出 ${outfile}`);
+        // 新产物落盘之后才清理旧的：先删后建会让并发的那一步读到空目录
+        await pruneStale(outDir, path.basename(outfile));
         return outfile;
       })();
 
@@ -504,19 +536,21 @@ export class ScriptActionExecutor implements ActionExecutor {
    *
    * 为什么也要打包：引导程序 import 的是同一份 SDK 源码，`node` 直接跑 `.ts`
    * 在旧版本 Node 上会失败；打成一个 `.mjs` 之后 dev 与 dist 走同一条路。
-   * 指纹带上 SDK 入口的 mtime：改了 SDK 也要换产物，否则「改 SDK 不生效」。
+   *
+   * 指纹要覆盖**它真正打进去的东西**：自身目录（harness / protocol / netGuard）
+   * 加整个 SDK 源码目录。只取 SDK 入口的 mtime 会漏掉「改了 `ctx.ts` 不生效」——
+   * 入口文件的 mtime 没变，产物名却一样。
    */
   private ensureHarness(): Promise<string> {
     if (this.harnessFile) return Promise.resolve(this.harnessFile);
     if (this.harnessJob) return this.harnessJob;
     this.harnessJob = (async () => {
       const entry = resolveHarnessEntry();
-      const [entryInfo, sdkInfo] = await Promise.all([stat(entry), stat(this.sdkEntry)]);
-      const stamp = createHash('sha1')
-        .update(`${entry}:${entryInfo.size}:${entryInfo.mtimeMs}`)
-        .update(`|${this.sdkEntry}:${sdkInfo.size}:${sdkInfo.mtimeMs}`)
-        .digest('hex')
-        .slice(0, 16);
+      const [own, sdk] = await Promise.all([
+        fingerprint(path.dirname(entry)),
+        fingerprint(path.dirname(this.sdkEntry)),
+      ]);
+      const stamp = `${own}${sdk}`.slice(0, 16);
       await mkdir(this.runtimeDir, { recursive: true });
       const outfile = path.join(this.runtimeDir, `harness-${stamp}.mjs`);
       if (!existsSync(outfile)) {
@@ -535,6 +569,8 @@ export class ScriptActionExecutor implements ActionExecutor {
         }
       }
       this.harnessFile = outfile;
+      // 引导程序同样只留当前指纹这一份：改 SDK 会换指纹，旧的不清就一路攒下去
+      await pruneStale(this.runtimeDir, path.basename(outfile));
       return outfile;
     })();
     void this.harnessJob.catch(() => {

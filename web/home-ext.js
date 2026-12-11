@@ -9,7 +9,7 @@
 
 import { attachLive } from './live.js';
 import { attachBoards } from './boards.js';
-import { CAT_ROSTER } from './cat-roster.js';
+import { CAT_ROSTER } from './roster.js';
 import { describeAgent } from './live-map.js';
 
 const home = window.__home;
@@ -35,7 +35,8 @@ function clearDemoCats() {
 
 // 首屏就把页面自带的演示猫（橘子/英短/米米/汤圆）换成名册上的六只：
 // 访客不登录、不发任何 /api 请求，但屋里跑的和「猫咪小窝 → 名册」必须是同一批猫。
-// 名字、职业、立绘全部来自 cat-roster.js，与 agents/*/agent.md 由测试绑死。
+// 名字、职业、立绘全部来自 roster.js（`npm run roster` 从 plugins/builtin 派生，
+// 人写的只有 cat-copy.js 里的台词），不会和真名册漂移。
 function buildRosterCats() {
   for (const cat of [...home.cats]) home.removeCat(cat);
   mine.clear();

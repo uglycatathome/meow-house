@@ -35,7 +35,7 @@ export interface AgentCopy {
   health: { state: 'ok' | 'warn'; label: string; line: string };
 }
 
-/** 名册里的静态条目（cat-roster.js）：后端只存 name/role/breed，自我介绍要在这里补。 */
+/** 名册里的静态条目（roster.js）：后端只存 name/role/breed，自我介绍来自 web/cat-copy.js。 */
 export interface CatProfile {
   id: string;
   name: string;

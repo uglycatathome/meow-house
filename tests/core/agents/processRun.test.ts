@@ -398,7 +398,8 @@ describe('每插件独立产物', () => {
 
     expect(await readdir(path.join(cache, 'alpha'))).toEqual(alphaBefore);
     const betaAfter = await readdir(path.join(cache, 'beta'));
-    expect(betaAfter).toHaveLength(2);
+    // P5 起旧产物会被清掉（缓存只留当前指纹），所以目录里仍是 1 份、但换了名字
+    expect(betaAfter).toHaveLength(1);
     expect(betaAfter).not.toEqual(betaBefore);
   }, 60_000);
 
