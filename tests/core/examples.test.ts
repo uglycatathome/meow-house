@@ -29,7 +29,11 @@ describe('config-example + data-example 最小链路', () => {
     expect(store.getSite().site.name).toBe('Meow House');
     expect(store.getSite().delivery.daily).toEqual({ hour: 8, minute: 0 });
     expect(store.getSubscriptions().map((s) => s.username)).toEqual(['example-subscriber']);
-    expect(store.getDeliverers().map((d) => d.id)).toEqual(['example-webhook', 'example-serverchan']);
+    expect(store.getDeliverers().map((d) => d.id)).toEqual([
+      'example-webhook',
+      'example-serverchan',
+      'example-plugin',
+    ]);
     expect(store.getUsers().map((u) => u.username)).toEqual(['owner']);
     // 占位密文解不开 = configured:false，而不是抛错
     expect(store.listProviders()[0]).toMatchObject({ configured: false });

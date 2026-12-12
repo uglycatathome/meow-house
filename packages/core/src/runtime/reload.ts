@@ -9,6 +9,7 @@ import type { Indexer } from '../data/indexer.js';
 import type { EventLog } from '../logs/logger.js';
 import type { HousePaths } from '../paths.js';
 import type { PanelRegistry } from '../plugins/panels.js';
+import type { DelivererRegistry } from '../plugins/deliverers.js';
 
 export interface ReloadStatus {
   at: string | null;
@@ -56,6 +57,8 @@ export class ReloadCoordinator {
       registry: AgentRegistry;
       /** 面板插件：和动作/猫住同一个根，一次重载一起刷新 */
       panels?: PanelRegistry;
+      /** 投递器插件：同上，改了清单/入口要能立刻生效 */
+      deliverers?: DelivererRegistry;
       indexer: Indexer;
       scheduler: Scheduler;
       hub: AgentEventPort;
@@ -144,6 +147,12 @@ export class ReloadCoordinator {
     const panelErrors = this.opts.panels?.errorList() ?? [];
     if (panelErrors.length > 0) {
       this.opts.hub.publish('panels.error', { errors: panelErrors }, { adminOnly: true });
+    }
+    // 投递器同理：装好一个渠道插件不该要求重启内核
+    await this.opts.deliverers?.load();
+    const delivererErrors = this.opts.deliverers?.errorList() ?? [];
+    if (delivererErrors.length > 0) {
+      this.opts.hub.publish('deliverers.error', { errors: delivererErrors }, { adminOnly: true });
     }
     const errors = this.opts.library.errorsList();
     if (errors.length > 0) {

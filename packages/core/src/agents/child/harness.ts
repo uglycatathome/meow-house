@@ -1,5 +1,10 @@
 import { pathToFileURL } from 'node:url';
-import { runPromptAction, withRunBinding, type RunBinding } from '@meow-house/sdk';
+import {
+  runPromptAction,
+  withRunBinding,
+  type DelivererContext,
+  type RunBinding,
+} from '@meow-house/sdk';
 import { compileNetScope, installNetGuard } from './netGuard.js';
 import type { ChildToHost, HostToChild, StartSpec } from './protocol.js';
 
@@ -70,7 +75,7 @@ async function execute(spec: StartSpec): Promise<unknown> {
     depth: spec.binding.depth,
     parentRunId: spec.binding.parentRunId,
     authorizedTargets: spec.binding.authorizedTargets,
-    action: spec.action,
+    action: spec.action ?? null,
     input: spec.binding.input,
     stdout: (line: string) => send({ t: 'stdout', line }),
     setState: async (state: string) => {
@@ -84,14 +89,50 @@ async function execute(spec: StartSpec): Promise<unknown> {
       // 只有提示词的动作：和内核里跑提示词走同一条 SDK 分支
       return runPromptAction(spec.binding.input);
     }
-    if (!spec.bundle) throw new Error(`action ${spec.action.id} 没有可加载的产物`);
+    if (!spec.bundle) throw new Error(`action ${spec.action?.id ?? spec.binding.agentId} 没有可加载的产物`);
     const module = (await import(pathToFileURL(spec.bundle).href)) as { default?: unknown };
     const fn = module.default;
     if (typeof fn !== 'function') {
-      throw new Error(`action ${spec.action.id} 的脚本没有 default 导出函数`);
+      const what = spec.mode === 'deliver' ? '投递器' : `action ${spec.action?.id ?? ''}`;
+      throw new Error(`${what} 的入口没有 default 导出函数`);
+    }
+    if (spec.mode === 'deliver') {
+      // 投递器拿到的是**一个窄 ctx**：只有日志与密钥。
+      // 它已经有成品消息了，再给它 data / ai 只会让它去改内容。
+      const ctx: DelivererContext = {
+        log: (line: string) => send({ t: 'stdout', line: String(line ?? '') }),
+        secret: async (name: string) => {
+          const result = (await hostCall('', `/secret/${encodeURIComponent(name)}`)) as { secret?: string };
+          return String(result?.secret ?? '');
+        },
+      };
+      await (fn as (input: unknown, context: DelivererContext) => Promise<void> | void)(
+        spec.deliver ?? { title: '', markdown: '', target: '', options: {} },
+        ctx,
+      );
+      return;
     }
     return (fn as () => unknown)();
   });
+}
+
+/**
+ * 把错误写成一句能定位的话。
+ *
+ * `fetch` 失败时 Node 只给一句 `fetch failed`，真正的原因（拒绝连接、闸门拦下、
+ * DNS 出错）在 `error.cause` 里。不把 cause 带回去，宿主看到的就只有三个字，
+ * 排障时只能猜——所以这里往下追两层。
+ */
+function describeError(error: unknown): string {
+  const err = error instanceof Error ? error : new Error(String(error));
+  const parts: string[] = [err.message];
+  let cause: unknown = (err as { cause?: unknown }).cause;
+  for (let depth = 0; depth < 2 && cause; depth += 1) {
+    const text = cause instanceof Error ? cause.message : String(cause);
+    if (text) parts.push(`原因：${text}`);
+    cause = cause instanceof Error ? (cause as { cause?: unknown }).cause : undefined;
+  }
+  return parts.join('；');
 }
 
 function report(spec: StartSpec): void {
@@ -110,7 +151,16 @@ function report(spec: StartSpec): void {
       clearInterval(rss);
       const err = error instanceof Error ? error : new Error(String(error));
       send(
-        { t: 'done', ok: false, error: { message: err.message, ...(err.stack ? { stack: err.stack } : {}) } },
+        {
+          t: 'done',
+          ok: false,
+          error: {
+            message: describeError(err),
+            // 错误名要原样带回去：投递器靠 `DeferredDeliveryError` 区分「暂时发不出」与「发失败」
+            name: err.name,
+            ...(err.stack ? { stack: err.stack } : {}),
+          },
+        },
         () => process.exit(1),
       );
     },

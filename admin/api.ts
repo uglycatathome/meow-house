@@ -171,7 +171,25 @@ export const adminApi = {
   testProvider: (providerId: string) => request<{ ok: boolean; status: number }>('/api/config/test/provider', { method: 'POST', body: JSON.stringify({ providerId }) }),
   testSource: (url: string) => request<{ ok: boolean; status: number; items: number }>('/api/config/test/source', { method: 'POST', body: JSON.stringify({ url }) }),
   deliverers: () =>
-    request<{ deliverers: Array<{ id: string; type: string; enabled: boolean; configured: boolean; masked: string; options?: Record<string, unknown> }> }>('/api/config/deliverers'),
+    request<{
+      deliverers: Array<{
+        id: string;
+        type: string;
+        enabled: boolean;
+        configured: boolean;
+        masked: string;
+        plugin?: string;
+        options?: Record<string, unknown>;
+      }>;
+      plugins: Array<{
+        id: string;
+        name: string;
+        version: string;
+        requiresTarget: boolean;
+        permissions: string[];
+      }>;
+      pluginErrors: Array<{ id: string; error: string }>;
+    }>('/api/config/deliverers'),
   saveDeliverers: (deliverers: unknown[]) =>
     request<{ ok: boolean }>('/api/config/deliverers', { method: 'PUT', body: JSON.stringify({ deliverers }) }),
   testDeliverer: (id: string, target: string) =>
@@ -226,7 +244,7 @@ export const subscriptionApi = {
   options: () =>
     request<{
       channels: Array<{ id: string; title: string; description?: string; sendAt?: string }>;
-      deliverers: Array<{ id: string; type: string }>;
+      deliverers: Array<{ id: string; type: string; requiresTarget: boolean }>;
       subscription: SubscriptionView | null;
     }>('/api/subscription-options'),
   me: () => request<SubscriptionView | null>('/api/subscriptions/me'),

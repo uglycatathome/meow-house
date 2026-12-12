@@ -1,4 +1,4 @@
-import type { RunActionInfo } from '@meow-house/sdk';
+import type { DelivererInput, RunActionInfo } from '@meow-house/sdk';
 
 /**
  * 宿主 ↔ 插件子进程之间的 IPC 报文。
@@ -26,7 +26,7 @@ export type ChildToHost =
   | { t: 'call'; id: number; path: string; method?: 'GET' | 'POST' | 'PUT'; body?: unknown }
   /** 这一步跑完了（成功或失败都走它，异常退出就没有这条） */
   | { t: 'done'; ok: true; value: unknown }
-  | { t: 'done'; ok: false; error: { message: string; stack?: string } };
+  | { t: 'done'; ok: false; error: { message: string; stack?: string; name?: string } };
 
 /** 宿主 → 子进程 */
 export type HostToChild =
@@ -38,13 +38,16 @@ export type HostToChild =
 export interface StartSpec {
   /** 打包产物绝对路径；`prompt` 模式没有产物（走 SDK 的 runPromptAction） */
   bundle: string | null;
-  mode: 'script' | 'prompt';
+  mode: 'script' | 'prompt' | 'deliver';
   /**
    * 清单里 `net:` 的联网前缀（`https://api.example.com` 这一截）。
    * `null` = 没有清单、内核信任的插件，不装闸门。空数组 = 声明了 net 一个都不允许。
    */
   net: string[] | null;
-  action: RunActionInfo;
+  /** 动作信息；`deliver` 模式没有「动作」，留空 */
+  action?: RunActionInfo;
+  /** `deliver` 模式的入参（一条待投递的消息 + 这一条渠道的配置） */
+  deliver?: DelivererInput;
   binding: {
     agentId: string;
     runId: string;

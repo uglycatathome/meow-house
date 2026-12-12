@@ -10,7 +10,7 @@
 | `action` | 一步处理（抓取、去噪、分类、归档、入队…） | 是 |
 | `agent` | 一只猫（cron + 若干 action + 自己的 io） | 是 |
 | `panel` | 3D 小屋家具面板（iframe 沙箱） | 是（最小实现） |
-| `deliverer` | 投递渠道（微信、邮件、webhook） | 二期 |
+| `deliverer` | 投递渠道（微信、邮件、webhook） | 是（`type: plugin` 渠道） |
 
 ## 硬规则
 
@@ -168,4 +168,4 @@ npm run lock:check    # 校验（CI、发版前；任何差异都非零退出）
 > **v0.1.0**：18 个动作与 6 只猫住在 `plugins/builtin/`（平铺），清单由
 > `action.md`/`agent.md` 派生，`plugins.lock.json` 锁指纹，品种唯一性在名册里校验。
 > 第三方插件用 `meow plugin add` 安装（`docs/plugin-guide.md`）。
-> **还没做**：`panel` 的最小实现之外的扩展、`deliverer` 类（二期）、插件签名。
+> **还没做**：`panel` 的最小实现之外的扩展、插件签名。

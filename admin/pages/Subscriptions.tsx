@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { subscriptionApi, type SubscriptionView } from '../api';
 
 interface ChannelOption { id: string; title: string; description?: string; sendAt?: string }
-interface DelivererOption { id: string; type: string }
+interface DelivererOption { id: string; type: string; requiresTarget?: boolean }
 
 export default function Subscriptions() {
   const [channels, setChannels] = useState<ChannelOption[]>([]);
@@ -48,14 +48,16 @@ export default function Subscriptions() {
     setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
 
   const delivererType = deliverers.find((item) => item.id === deliverer)?.type;
+  // 自带收件人的渠道（投递器插件宣言 requiresTarget: false）不需要填地址
+  const needsTarget = deliverers.find((item) => item.id === deliverer)?.requiresTarget ?? true;
 
   const save = async () => {
     setMessage('');
     setError('');
     if (selected.length === 0) return setError('至少选一条要收的消息');
-    if (!profile.trim()) return setError('请填写个人情况，用于生成定制建议');
+    // 个人情况是选填：留空时下游按通用口味生成，不该因为它挡住保存
     if (!deliverer) return setError('请选择发送渠道');
-    if (!target.trim()) return setError('请填写目标地址');
+    if (needsTarget && !target.trim()) return setError('请填写目标地址');
     if (delivererType === 'smtp' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target.trim())) {
       return setError('SMTP 渠道的目标地址必须是邮箱');
     }
@@ -91,7 +93,7 @@ export default function Subscriptions() {
         </div>
         <p className="muted">到点自动送到你填的地址，不用手动来取。</p>
 
-        <h3>个人情况</h3>
+        <h3>个人情况（选填）</h3>
         <textarea
           className="text-input"
           rows={5}
@@ -100,7 +102,9 @@ export default function Subscriptions() {
           onChange={(event) => setProfile(event.target.value)}
           placeholder="例如：35 岁，制造业项目经理，已婚有一孩，正在考虑职业转型，希望发展能带来现金流的副业，风险偏好中等。"
         />
-        <p className="muted">个人情况会发送给 AI 服务用于生成建议，不会展示给其他订阅者。</p>
+        <p className="muted">
+          填了会发送给 AI 服务用于生成定制建议；留空则按通用口味生成。都不会展示给其他订阅者。
+        </p>
 
         <div className="form-grid">
           <label>
@@ -113,12 +117,18 @@ export default function Subscriptions() {
             </select>
           </label>
           <label>
-            目标地址
+            目标地址{needsTarget ? '' : '（这个渠道自带收件人，可留空）'}
             <input
               className="text-input"
               value={target}
               onChange={(event) => setTarget(event.target.value)}
-              placeholder={delivererType === 'smtp' ? '接收日报的邮箱' : '目标标记（webhook / serverchan 不用于投递）'}
+              placeholder={
+                !needsTarget
+                  ? '不用填'
+                  : delivererType === 'smtp'
+                    ? '接收日报的邮箱'
+                    : '目标标记（webhook / serverchan 不用于投递）'
+              }
             />
           </label>
           <label>

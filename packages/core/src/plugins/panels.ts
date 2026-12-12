@@ -1,6 +1,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { readPluginManifest } from './manifests.js';
+import { resolvePluginFile } from './paths.js';
 
 /**
  * 面板插件（`kind: 'panel'`）。
@@ -80,7 +81,7 @@ export class PanelRegistry {
           if (manifest.id !== entry.name) throw new Error('plugin.json 的 id 与目录名不一致');
           if (!manifest.panel) throw new Error('panel 插件缺少 panel 字段');
 
-          const entryFile = safePanelEntry(dir, manifest.panel);
+          const entryFile = resolvePluginFile(dir, manifest.panel, 'panel');
           const info = await stat(entryFile).catch(() => null);
           if (!info?.isFile()) throw new Error(`清单声明的面板页不存在：${manifest.panel}`);
 
@@ -130,28 +131,4 @@ export class PanelRegistry {
   errorList(): Array<{ id: string; error: string }> {
     return [...this.errors.entries()].map(([id, error]) => ({ id, error }));
   }
-}
-
-/**
- * 把清单里的相对路径解析成绝对文件，并确保它没跑出插件目录。
- *
- * 拒绝：空串、绝对路径、盘符、任何 `..` 段、点文件。都不是洁癖——
- * 托管根会直接照着这个目录读盘，路径一旦能外跳，静态路由就成了任意文件读取。
- */
-function safePanelEntry(dir: string, rel: string): string {
-  const normalized = rel.replace(/\\/g, '/').trim();
-  if (!normalized) throw new Error('panel 字段不能为空');
-  if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) {
-    throw new Error(`panel 必须是插件目录内的相对路径，收到 ${rel}`);
-  }
-  const segments = normalized.split('/');
-  if (segments.some((segment) => !segment || segment === '.' || segment === '..' || segment.startsWith('.'))) {
-    throw new Error(`panel 路径不允许空段、点段或隐藏文件：${rel}`);
-  }
-  const abs = path.resolve(dir, normalized);
-  const prefix = dir.endsWith(path.sep) ? dir : dir + path.sep;
-  if (abs !== dir && !abs.startsWith(prefix)) {
-    throw new Error(`panel 路径跑出了插件目录：${rel}`);
-  }
-  return abs;
 }

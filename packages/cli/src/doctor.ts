@@ -1,6 +1,6 @@
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { resolvePluginRoots, verifyLock } from '@meow-house/sdk';
+import { resolvePluginRoots, readManifestFile, verifyLock } from '@meow-house/sdk';
 import { CliError } from './errors.js';
 
 /**
@@ -129,6 +129,44 @@ async function checkPlugins(root: string, options: { pluginsDir?: string; lockFi
       list.push(target.dir);
       ids.set(dir.name, list);
     }
+
+    // 清单体检：lock 只管「内容指纹对不对」，管不了「清单本身能不能读」。
+    // 缺清单 / 清单写坏 / 声明的入口不存在，内核会把插件静默跳过——这正是最难查的一类。
+    const issues: string[] = [];
+    const kinds = new Map<string, number>();
+    for (const dir of dirs) {
+      const dirPath = path.join(target.dir, dir.name);
+      const read = await readManifestFile(dirPath);
+      if (read.error) {
+        issues.push(`${dir.name}: ${read.error}`);
+        continue;
+      }
+      if (!read.manifest) {
+        issues.push(`${dir.name}: 缺少 plugin.json（内核不会加载它）`);
+        continue;
+      }
+      kinds.set(read.manifest.kind, (kinds.get(read.manifest.kind) ?? 0) + 1);
+      if (read.manifest.id !== dir.name) {
+        issues.push(`${dir.name}: 清单 id 是 ${read.manifest.id}，与目录名不一致`);
+      }
+      const declared = read.manifest.entry ?? read.manifest.panel;
+      if (declared) {
+        const field = read.manifest.entry ? 'entry' : 'panel';
+        if (!(await exists(path.join(dirPath, declared)))) {
+          issues.push(`${dir.name}: 清单声明的 ${field} 不存在（${declared}）`);
+        }
+      }
+    }
+    const summary = [...kinds.entries()].map(([kind, count]) => `${kind} ${count}`).join(' / ');
+    checks.push({
+      id: `plugins.manifests.${target.kind}`,
+      label: `${label}清单`,
+      status: issues.length > 0 ? 'fail' : 'ok',
+      detail:
+        issues.length > 0
+          ? `${issues.length} 个插件有问题：\n    - ${issues.join('\n    - ')}`
+          : `${dirs.length} 个都可加载${summary ? `（${summary}）` : ''}`,
+    });
 
     const check = await verifyLock(target.dir, target.lockFile);
     if (!check) {

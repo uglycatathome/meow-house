@@ -29,7 +29,9 @@ npm test          # 只测纯函数，不需要内核
 
 `ctx` 只能在运行器里用：直接把 `main.ts` 当普通模块调用会报「没有运行绑定」，
 这是设计如此（宁可报错，也不要让动作在拿不到宿主的情况下悄悄跑出错误结果）。
-需要连宿主一起测时，用 `@meow-house/testkit` 的 `createFakeHost` 造一个按权限裁剪的假宿主。
+需要连宿主一起测时，用 `@meow-house/testkit` 的 `createFakeHost`：它在内存里重放
+内核的内部接口（`/data`、`/ai`、`/secret/:name`…），按清单权限裁剪，套上运行绑定后
+`await host.run(() => action(), { input })` 就能跑你的默认导出。
 
 ## 权限怎么写
 

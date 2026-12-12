@@ -34,6 +34,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      # 派生文件漂移：plugin.json / plugins.lock.json / web/roster.* 与源不一致就红。
+      # 这三样都是「忘了重算就上线」的老事故，所以进 CI 而不是只写在文档里。
+      - run: npm run manifests:check
+      - run: npm run lock:check
+      - run: npm run roster:check
 
   test:
     runs-on: ubuntu-latest

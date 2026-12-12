@@ -14,7 +14,9 @@ import type { DataRecord, RecordPriority, RecordStatus, Retention, Zone } from '
 
 const deliverySchema = z.object({
   deliverer: z.string().min(1),
-  target: z.string().min(1),
+  // 允许为空：`requiresTarget: false` 的投递器插件自带收件人。
+  // 这里若写 min(1)，投递成功写回的记录会在下次读取时解析失败——错在历史里最难查。
+  target: z.string(),
   status: z.enum(['sent', 'failed']),
   at: z.string().min(1),
   error: z.string().nullable().optional(),

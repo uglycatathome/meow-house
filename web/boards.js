@@ -720,7 +720,7 @@ async function renderMailbox(view) {
   timeSec.appendChild(view.note('送达时间是整户统一的，要改点「去配置屋」改频道作息，改完记得同步邮差的 cron。'));
 
   // 4. 个人情况
-  const profileSec = view.section('你的近况', '日报按这段来定制建议');
+  const profileSec = view.section('你的近况（选填）', '填了按这段定制建议，留空则按通用口味');
   const profileWrap = view.field('写几句就行', `${form.profile.length}/2000`);
   const profile = h('textarea');
   profile.value = form.profile;

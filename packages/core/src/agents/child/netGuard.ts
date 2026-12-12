@@ -117,7 +117,23 @@ export function endpointOf(args: readonly unknown[]): { host: string; port: numb
   // 字符串 = unix socket 路径 / Windows 命名管道，不是网络出口
   if (typeof first === 'string') return null;
   if (!first || typeof first !== 'object') return null;
-  const options = first as { host?: unknown; hostname?: unknown; port?: unknown; path?: unknown };
+  const options = first as {
+    0?: unknown;
+    host?: unknown;
+    hostname?: unknown;
+    port?: unknown;
+    path?: unknown;
+  };
+  /**
+   * Node 22 的 `net.Socket#connect` 会把多参数调用先归一化成一个
+   * 「类数组 + Symbol(normalizedArgs)」的包装对象再进原型方法：
+   * `{0: 真正的 options, 1: callback}`。不拆这一层的话，所有 `fetch()` 都会被
+   * 读成 `localhost:0` —— 于是「声明了 net 也连不出去」。
+   * 这个 Symbol 是模块私有的，拿不到，只能按形状认。
+   */
+  if (options[0] && typeof options[0] === 'object') {
+    return endpointOf([options[0]]);
+  }
   if (typeof options.path === 'string' && options.path.length > 0) return null;
   const host =
     typeof options.host === 'string' && options.host

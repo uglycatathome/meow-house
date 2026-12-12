@@ -331,6 +331,19 @@ describe('meow doctor', () => {
     expect(parsed.ok).toBe(false);
     expect(parsed.checks.find((item) => item.id === 'config.dir')?.status).toBe('fail');
   });
+
+  it('清单写坏：点名到插件目录，退出码非零', async () => {
+    const paths = await makeTempRoot('meow-cli-doctor-bad-manifest-');
+    await seedFromExamples(paths);
+    const dir = path.join(paths.plugins, 'broken');
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, 'plugin.json'), '{ 这不是 JSON', 'utf8');
+
+    const result = await run(['doctor', '--root', paths.root], paths.root);
+    expect(result.out).toContain('✗ 内置插件清单');
+    expect(result.out).toContain('broken');
+    expect(result.code).toBe(1);
+  });
 });
 
 describe('参数解析', () => {

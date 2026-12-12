@@ -3,8 +3,9 @@ import { z } from 'zod';
 /**
  * `config/deliverers.md`：一个投递渠道 = 一条配置。
  *
- * `options` 里带 `*_enc` 的字段都是密文（见 secrets.ts），`format` 只对 webhook 有意义。
- * 具体的发送实现是 deliverer 插件（二期），内核这里只负责「配置文件 → 可用于发送的参数」。
+ * 三种内置渠道（smtp / serverchan / webhook）的参数带 `*_enc` 密文（见 secrets.ts）；
+ * `type: plugin` 的渠道交给投递器插件发送，`options` 只放非密钥配置。
+ * 内核这里只负责「配置文件 → 可用于发送的参数」。
  */
 
 const smtpSchema = z.object({
@@ -42,10 +43,27 @@ const webhookSchema = z.object({
   }),
 });
 
+/**
+ * 投递器插件（二期起的新渠道）。
+ *
+ * `options` 是**非密钥**配置（频道名、模板 id 之类），原样交给插件；
+ * 密钥一律走 `config/secrets.md` + 插件的 `secret:` 权限——宿主不替第三方插件
+ * 存明文密钥，也不假装 `options` 里的东西是安全的。
+ */
+const pluginSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('plugin'),
+  enabled: z.boolean().default(true),
+  /** 插件的清单 id（`kind: 'deliverer'`） */
+  plugin: z.string().min(1),
+  options: z.record(z.string()).default({}),
+});
+
 export const delivererSchema = z.discriminatedUnion('type', [
   smtpSchema,
   serverchanSchema,
   webhookSchema,
+  pluginSchema,
 ]);
 
 export type Deliverer = z.infer<typeof delivererSchema>;
@@ -82,4 +100,13 @@ export type ResolvedDeliverer =
       type: 'webhook';
       enabled: true;
       options: { url: string; format: 'markdown' | 'json' };
+    }
+  | {
+      id: string;
+      type: 'plugin';
+      enabled: true;
+      /** 投递器插件的 id */
+      plugin: string;
+      /** 非密钥配置，原样交给插件 */
+      options: Record<string, string>;
     };

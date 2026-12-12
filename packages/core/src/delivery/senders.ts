@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import type { ResolvedDeliverer } from '../config/deliverers.js';
 import { DeliveryDeferredError } from './outbox.js';
+import type { PluginDeliverer } from './pluginDeliverer.js';
 
 /**
  * 三种内置发送实现。**参数已经在 ConfigStore 里解过密**，这里不碰 `*_enc`。
@@ -9,6 +10,10 @@ import { DeliveryDeferredError } from './outbox.js';
  * - webhook / smtp：HTTP 非 2xx 或抛错就是失败；
  * - serverchan：出错也回 HTTP 200，真正的结果在 body.code（0 才是成功），
  *   额度问题（40004）要抛 DeliveryDeferredError 而不是普通失败，否则队列会被烧到上限。
+ *
+ * 第四种 `type: 'plugin'` 不在这里实现：它要起子进程，宿主能力（运行上下文、
+ * 配额、失败语义）由 `pluginDeliverer.ts` 管。所以这里只留一个注入口，
+ * `sendWithDeliverer` 不认识插件运行时——测试内置三种渠道时也就不会被迫造一个。
  */
 
 export interface Message {
@@ -16,10 +21,16 @@ export interface Message {
   markdown: string;
 }
 
+export interface SendDeps {
+  /** 插件渠道的运行时。`type: 'plugin'` 时必须给，否则一条明确的装配错误 */
+  plugin?: (deliverer: PluginDeliverer, target: string, message: Message) => Promise<void>;
+}
+
 export async function sendWithDeliverer(
   deliverer: ResolvedDeliverer,
   target: string,
   message: Message,
+  deps: SendDeps = {},
 ): Promise<void> {
   if (!deliverer.enabled) throw new Error(`发送渠道已禁用: ${deliverer.id}`);
   switch (deliverer.type) {
@@ -29,6 +40,13 @@ export async function sendWithDeliverer(
       return sendWebhook(deliverer.options, message);
     case 'serverchan':
       return sendServerChan(deliverer.options, message);
+    case 'plugin':
+      if (!deps.plugin) {
+        throw new Error(
+          `渠道 ${deliverer.id} 是投递器插件（${deliverer.plugin}），但这条路径没有接上插件运行时`,
+        );
+      }
+      return deps.plugin(deliverer, target, message);
   }
 }
 

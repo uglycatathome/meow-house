@@ -45,7 +45,7 @@ meow plugin remove hello-cat --root /path/to/house
 | `action` | 一步处理：抓取、去噪、分类、归档、入队…… | 支持 |
 | `agent` | 一只猫：班次 + 若干 action + 自己的 io | 支持 |
 | `panel` | 3D 小屋里的家具面板（iframe 沙箱） | 支持（最小实现，见 §3.1） |
-| `deliverer` | 投递渠道（邮件、webhook…） | 二期 |
+| `deliverer` | 投递渠道（邮件、webhook…） | 支持（见 §3.2） |
 
 **先写 action。** 绝大多数「我想让小屋做某件事」都是一个动作，而动作能独立测试、
 能和别人的动作串成链、坏了只影响自己那一步。只有当你需要「按时醒来」时才需要 `agent`。
@@ -75,7 +75,7 @@ meow plugin remove hello-cat --root /path/to/house
 | `version` | ✔ | 你的插件版本，semver |
 | `name` | ✔ | 展示名，中文没问题 |
 | `description` | | 一句话 |
-| `entry` | action/agent 必填 | 入口文件（相对路径）。**内核只认这个文件**，别指望它猜 `index.js` |
+| `entry` | action/agent/deliverer 必填 | 入口文件（相对路径）。**内核只认这个文件**，别指望它猜 `index.js` |
 | `permissions` | ✔ | 能力清单，见下 |
 | `breed` | agent 必填 | 品种 slug，全屋唯一键 |
 | `cron` | | 可选。**触发器以 `agent.md` 的 `triggers` 为准**，这里只给单班次插件方便 |
@@ -212,6 +212,65 @@ parent.postMessage({ meow: 1, type: 'fetch', id: 'r1', path: '/api/health' }, '*
   只有浏览器沙箱与 CORS 约束它）。
 - 最小实现不占独立的 3D 家具位置：面板从技能书架打开，后续再做「每个面板一件家具」。
 
+### 写一个投递器（kind: deliverer）
+
+投递器只回答一个问题：**这条消息发出去了吗**。内核把已经排好版的消息交给你，
+你用配置项与 `ctx.secret()` 把它送到渠道；你的返回/抛错就是投递结果。
+
+```json
+{
+  "id": "feishu-bot",
+  "kind": "deliverer",
+  "apiVersion": 2,
+  "version": "0.1.0",
+  "name": "飞书群机器人",
+  "entry": "main.ts",
+  "permissions": ["net:https://open.feishu.cn", "secret:feishu-webhook"],
+  "deliverer": { "requiresTarget": false }
+}
+```
+
+入口只有一个默认导出：
+
+```ts
+import { DeferredDeliveryError } from '@meow-house/sdk';
+
+export default async function deliver(input, ctx) {
+  const url = await ctx.secret('feishu-webhook');
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ msg_type: 'text', content: { text: input.markdown } }),
+  });
+  // 429 / 额度用完：过一会儿自己会好，别让它烧重试次数
+  if (response.status === 429) throw new DeferredDeliveryError('飞书限流，等下一班');
+  if (!response.ok) throw new Error(`飞书回了 ${response.status}`);
+}
+```
+
+| 你做的事 | 内核的理解 | 队列结果 |
+| --- | --- | --- |
+| 正常返回 | 发送成功 | 移进 `data/sent` |
+| 抛普通 `Error` | 本次失败 | 留在队列、`attempts + 1`，最多 3 次 |
+| 抛 `DeferredDeliveryError` | 渠道暂时不可用 | 留在队列、**`attempts` 不动**，等下一班 |
+
+- `input = { title, markdown, target, options }`。`options` 来自配置里的非密钥字段；
+  **密钥不要写进 options**（明文落盘），请用 `ctx.secret('<名字>')`，房主在
+  控制台「插件密钥」页登记，审计里能看到读过哪一把。
+- `deliverer.requiresTarget` 默认 `true`；写 `false` 表示收件人由渠道自己决定
+  （固定群机器人），配置、测试发送与**订阅表单**都不再要求地址。
+- 投递器在**独立子进程**里跑：声明 `net:` 才能出网（§9 的边界同样适用）；
+  单次 30 秒、128MB，超时会被杀掉并记一次失败。
+- 配置写在 `config/deliverers.md`（控制台「发送渠道」页也能编辑）：
+
+  ```yaml
+  - id: feishu
+    type: plugin
+    plugin: feishu-bot
+    enabled: true
+    options: { channel: ops }
+  ```
+
 ## 4. 权限：装了会得到什么
 
 | 声明 | 真正含义 | 在哪判 |
@@ -327,9 +386,28 @@ npm test
 写测试时按这个顺序，成本从低到高：
 
 1. **纯函数**：把判断逻辑抽出来，直接断言。这一步能覆盖 80%。
-2. **假宿主**：`@meow-house/testkit` 的 `createFakeHost({ permissions })` 会按权限裁剪
-   一个内存版宿主——**声明什么就只能做什么**，越权会出现在 `denials` 里。
-   用它验证「我的权限清单够不够、有没有多要」。
+2. **假宿主**：`@meow-house/testkit` 的 `createFakeHost({ permissions })` 在内存里重放
+   内核的**内部接口**（`/data`、`/ai`、`/secret/:name`、`/outbox`…），路径与返回体
+   与真内核一致——**声明什么就只能做什么**，越权会出现在 `denials` 里。
+   把它套在运行绑定上，你的动作默认导出就能照常跑：
+
+   ```ts
+   import action from '../main.js';
+   import { createFakeHost } from '@meow-house/testkit';
+
+   const host = createFakeHost({
+     permissions: ['data:read:news-*', 'data:write:digest', 'ai:call'],
+     records: [{ channel: 'news-1', body: '一篇新闻' }],
+   });
+   const output = await host.run(() => action(), { input: { since: '2026-12-01' } });
+
+   expect(host.writes[0].channel).toBe('digest');
+   expect(host.denials).toEqual([]);
+   ```
+
+   `ctx.secret('…')` 要配 `secrets: { 'push-key': '…' }`，并且清单里有
+   `secret:push-key`——否则会像真内核一样先回 403。协作类接口（`/agents`、`/changes`、
+   动作源码）假宿主故意没实现，要测那类逻辑请用真实 `createHouse()` + `app.inject()`。
 3. **契约检查**：`checkContract(manifest, files)` 检查清单是否合规、`entry` 是否声明、
    `fixtures/*/input.json` 是否都有配对的 `expected.json`。
    注意它**只查配对存在，不执行对比**——真正的输入输出对比要在你自己的测试里做。

@@ -80,7 +80,7 @@ interface UserRow {
   status: string;
 }
 
-type DelivererType = 'smtp' | 'serverchan' | 'webhook';
+type DelivererType = 'smtp' | 'serverchan' | 'webhook' | 'plugin';
 
 interface DelivererRow {
   id: string;
@@ -97,6 +97,10 @@ interface DelivererRow {
   baseUrl: string; // 留空使用默认接口
   url: string; // 留空表示保留
   format: 'markdown' | 'json';
+  /** type=plugin：投递器插件的清单 id */
+  plugin: string;
+  /** type=plugin：非密钥配置（JSON 文本，保存时解析） */
+  optionsText: string;
 }
 
 function toDelivererRow(item: {
@@ -104,6 +108,7 @@ function toDelivererRow(item: {
   type: string;
   enabled: boolean;
   masked: string;
+  plugin?: string;
   options?: Record<string, unknown>;
 }): DelivererRow {
   const options = item.options ?? {};
@@ -122,6 +127,8 @@ function toDelivererRow(item: {
     baseUrl: String(options.baseUrl ?? ''),
     url: '',
     format: String(options.format ?? 'markdown') as 'markdown' | 'json',
+    plugin: String(item.plugin ?? ''),
+    optionsText: item.type === 'plugin' ? JSON.stringify(options, null, 2) : '{}',
   };
 }
 
@@ -163,6 +170,12 @@ export default function ConfigHouse() {
   const [site, setSite] = useState<SiteRow | null>(null);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [deliverers, setDeliverers] = useState<DelivererRow[]>([]);
+  /** 已安装的投递器插件（下拉选项）；坏清单在 pluginErrors 里 */
+  const [delivererPlugins, setDelivererPlugins] = useState<
+    Array<{ id: string; name: string; version: string; requiresTarget: boolean }>
+  >([]);
+  /** 清单坏掉的投递器：渠道配置可能指向它，这里要把原因摆出来 */
+  const [delivererErrors, setDelivererErrors] = useState<Array<{ id: string; error: string }>>([]);
   const [secrets, setSecrets] = useState<SecretRow[]>([]);
   const [testTargets, setTestTargets] = useState<Record<string, string>>({});
 
@@ -190,6 +203,8 @@ export default function ConfigHouse() {
         } else if (tab === 'deliverers') {
           const data = await adminApi.deliverers();
           setDeliverers(data.deliverers.map(toDelivererRow));
+          setDelivererPlugins(data.plugins);
+          setDelivererErrors(data.pluginErrors);
         } else if (tab === 'secrets') {
           const data = await adminApi.secrets();
           setSecrets(data.secrets.map(toSecretRow));
@@ -318,6 +333,8 @@ export default function ConfigHouse() {
         baseUrl: '',
         url: '',
         format: 'markdown',
+        plugin: '',
+        optionsText: '{}',
       },
     ]);
 
@@ -325,6 +342,31 @@ export default function ConfigHouse() {
     run(async () => {
       await adminApi.saveDeliverers(
         deliverers.map((row) => {
+          if (row.type === 'plugin') {
+            let options: Record<string, string> = {};
+            const text = row.optionsText.trim();
+            if (text) {
+              let parsed: unknown;
+              try {
+                parsed = JSON.parse(text);
+              } catch {
+                throw new Error(`渠道 ${row.id} 的 options 不是合法 JSON`);
+              }
+              if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+                throw new Error(`渠道 ${row.id} 的 options 必须是对象`);
+              }
+              options = Object.fromEntries(
+                Object.entries(parsed as Record<string, unknown>).map(([key, value]) => [key, String(value)]),
+              );
+            }
+            return {
+              id: row.id,
+              type: 'plugin',
+              enabled: row.enabled,
+              plugin: row.plugin,
+              options,
+            };
+          }
           if (row.type === 'smtp') {
             return {
               id: row.id,
@@ -359,13 +401,18 @@ export default function ConfigHouse() {
       const data = await adminApi.deliverers();
       // 保存成功后清空密钥输入并保留后端返回的掩码/选项
       setDeliverers(data.deliverers.map(toDelivererRow));
+      setDelivererPlugins(data.plugins);
+      setDelivererErrors(data.pluginErrors);
     }, '发送渠道已保存');
 
   const testDeliverer = (row: DelivererRow) =>
     run(async () => {
       if (!row.id) throw new Error('请先填写渠道 id 并保存');
       const target = testTargets[row.id] ?? '';
-      if (!target) throw new Error('请填写测试目标');
+      const plugin = delivererPlugins.find((item) => item.id === row.plugin);
+      // `requiresTarget: false` 的渠道自带收件人：测试时地址可以留空
+      const optionalTarget = row.type === 'plugin' && plugin !== undefined && !plugin.requiresTarget;
+      if (!target && !optionalTarget) throw new Error('请填写测试目标');
       await adminApi.testDeliverer(row.id, target);
       setNotice('测试消息已发送');
     }, '');
@@ -735,11 +782,29 @@ export default function ConfigHouse() {
         <>
           {deliverers.length === 0 && <p className="muted">还没有发送渠道。</p>}
 
+          {delivererErrors.length > 0 && (
+            <div className="action-card" style={{ borderColor: '#c0392b' }}>
+              <strong>投递器插件清单有问题</strong>
+              {delivererErrors.map((item) => (
+                <p key={item.id} className="muted" style={{ margin: '4px 0' }}>
+                  {item.id}：{item.error}
+                </p>
+              ))}
+            </div>
+          )}
+
           {deliverers.map((row, index) => (
             <div key={`${row.id}-${index}`} className="action-card">
               <div className="action-head">
                 <strong>{row.id || '新渠道'}</strong>
                 {row.masked && <span className="room-chip">密钥 {row.masked}</span>}
+                {row.type === 'plugin' &&
+                  row.plugin &&
+                  !delivererPlugins.some((plugin) => plugin.id === row.plugin) && (
+                    <span className="room-chip" style={{ color: '#c0392b' }}>
+                      插件未安装
+                    </span>
+                  )}
                 <label style={{ display: 'flex', gap: 4, fontSize: 13 }}>
                   <input
                     type="checkbox"
@@ -770,8 +835,43 @@ export default function ConfigHouse() {
                     <option value="smtp">smtp</option>
                     <option value="serverchan">serverchan</option>
                     <option value="webhook">webhook</option>
+                    <option value="plugin">plugin（投递器插件）</option>
                   </select>
                 </label>
+
+                {row.type === 'plugin' && (
+                  <>
+                    <label style={fieldStyle}>
+                      投递器插件
+                      <select
+                        style={inputStyle}
+                        value={row.plugin}
+                        onChange={(event) => updateDeliverer(index, { plugin: event.target.value })}
+                      >
+                        <option value="">（选择一个已安装的投递器）</option>
+                        {delivererPlugins.map((plugin) => (
+                          <option key={plugin.id} value={plugin.id}>
+                            {plugin.name}（{plugin.id}）
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label style={fieldStyle}>
+                      options（JSON，仅非密钥配置）
+                      <textarea
+                        style={{ ...inputStyle, minHeight: 72, fontFamily: 'monospace' }}
+                        value={row.optionsText}
+                        onChange={(event) => updateDeliverer(index, { optionsText: event.target.value })}
+                      />
+                    </label>
+                    <p className="muted" style={{ fontSize: 12 }}>
+                      密钥不要写在这里——请在「插件密钥」页登记，插件用 <code>ctx.secret()</code> 读。
+                      {row.plugin &&
+                        delivererPlugins.find((item) => item.id === row.plugin)?.requiresTarget === false &&
+                        '这个渠道自带收件人，测试时地址可以留空。'}
+                    </p>
+                  </>
+                )}
 
                 {row.type === 'smtp' && (
                   <>
@@ -886,7 +986,12 @@ export default function ConfigHouse() {
               <div className="action-buttons">
                 <input
                   style={{ ...inputStyle, width: 220 }}
-                  placeholder="测试目标（邮箱 / 地址）"
+                  placeholder={
+                    row.type === 'plugin' &&
+                    delivererPlugins.find((item) => item.id === row.plugin)?.requiresTarget === false
+                      ? '这个渠道不需要地址'
+                      : '测试目标（邮箱 / 地址）'
+                  }
                   value={testTargets[row.id] ?? ''}
                   onChange={(event) =>
                     setTestTargets((current) => ({ ...current, [row.id]: event.target.value }))

@@ -17,6 +17,7 @@ import type { ConfigStore } from '../config/configStore.js';
 import { SecretNotFoundError } from '../config/namedSecrets.js';
 import { DataError, type DataService } from '../data/dataService.js';
 import type { OutboxService } from '../delivery/outbox.js';
+import type { PluginDeliveryRunner } from '../delivery/pluginDeliverer.js';
 import { sendWithDeliverer } from '../delivery/senders.js';
 import { deliveryTitle } from '../delivery/titles.js';
 import { readMd, writeMd } from '../lib/mdFile.js';
@@ -117,6 +118,11 @@ export interface InternalRouteDeps {
   library: ActionLibrary;
   logStore: LogStore;
   logs?: EventLog;
+  /**
+   * 插件渠道的运行时。`type: 'plugin'` 的渠道要在子进程里发，
+   * 这里只注一个「能发」的回调——内部路由不认识插件注册表，也不该认识。
+   */
+  pluginDeliverer?: { send: PluginDeliveryRunner['send'] };
 }
 
 /**
@@ -830,11 +836,21 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
       await deps.outbox.deliver(id, {
         deliverer: batch.deliverer,
         send: async (target) => {
-          await sendWithDeliverer(deps.config.resolveDeliverer(target.deliverer), target.target, {
-            // 标题日期跟着正文走，周报的送达日与周线锚点不会再打成两个日期
-            title: deliveryTitle(target),
-            markdown: target.markdown,
-          });
+          await sendWithDeliverer(
+            deps.config.resolveDeliverer(target.deliverer),
+            target.target,
+            {
+              // 标题日期跟着正文走，周报的送达日与周线锚点不会再打成两个日期
+              title: deliveryTitle(target),
+              markdown: target.markdown,
+            },
+            {
+              plugin: async (deliverer, pluginTarget, message) => {
+                if (!deps.pluginDeliverer) throw new Error('投递器插件运行时没有接上（装配漏了）');
+                await deps.pluginDeliverer.send(deliverer, pluginTarget, message);
+              },
+            },
+          );
         },
       }, actor);
       return { ok: true };

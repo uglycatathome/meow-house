@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   parsePermission,
+  pluginRelativePathProblem,
   readLock,
   readManifestFile,
   resolvePluginRoots,
@@ -222,6 +223,10 @@ export async function install(spec: string, options: InstallOptions): Promise<In
     }
 
     if (manifest.entry) {
+      // 清单里的路径必须落在包内：动作靠它打包，投递器靠它起子进程，
+      // `../` 一旦放行就等于让插件读到包外的文件（内核侧也会拒，这里提前说清）。
+      const problem = pluginRelativePathProblem(manifest.entry);
+      if (problem) throw new CliError(`清单里的 entry 不合法：${problem}`);
       const entry = path.resolve(source, manifest.entry);
       const info = await stat(entry).catch(() => null);
       if (!info?.isFile()) {

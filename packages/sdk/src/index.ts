@@ -4,6 +4,7 @@ export {
   SCENE_ROOMS,
   SUPPORTED_PLUGIN_API_VERSIONS,
   apiDeprecation,
+  pluginRelativePathProblem,
   validateManifest,
 } from './manifest.js';
 export type {
@@ -12,10 +13,13 @@ export type {
   PluginApiDeprecation,
   PluginApiVersion,
   PluginCopy,
+  PluginDelivererSpec,
   PluginKind,
   PluginManifest,
   SceneRoom,
 } from './manifest.js';
+export { DeferredDeliveryError } from './deliverer.js';
+export type { DelivererContext, DelivererHandler, DelivererInput } from './deliverer.js';
 export { readManifestFile } from './manifestFile.js';
 export type { PluginManifestRead } from './manifestFile.js';
 export {

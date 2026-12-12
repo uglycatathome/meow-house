@@ -333,6 +333,19 @@ export class ConfigStore {
           options: { baseUrl: d.options.baseUrl ?? '' },
         };
       }
+      if (d.type === 'plugin') {
+        // 插件渠道的 options 是非密钥配置，可以原样回给控制台；
+        // 密钥不在这里——它在 config/secrets.md，插件自己用 ctx.secret 读
+        return {
+          id: d.id,
+          type: d.type,
+          enabled: d.enabled,
+          configured: true,
+          masked: '',
+          plugin: d.plugin,
+          options: { ...d.options },
+        };
+      }
       return {
         id: d.id,
         type: d.type,
@@ -372,6 +385,15 @@ export class ConfigStore {
           sendkey: decryptSecret(d.options.sendkey_enc, this.secret),
           ...(d.options.baseUrl ? { baseUrl: d.options.baseUrl } : {}),
         },
+      };
+    }
+    if (d.type === 'plugin') {
+      return {
+        id: d.id,
+        type: d.type,
+        enabled: true,
+        plugin: d.plugin,
+        options: { ...d.options },
       };
     }
     return {

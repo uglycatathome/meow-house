@@ -20,12 +20,14 @@ import { DedupeIndex } from './data/dedupe.js';
 import { Indexer } from './data/indexer.js';
 import { deliveryCron } from './delivery/cron.js';
 import { OutboxService } from './delivery/outbox.js';
+import { PluginDeliveryRunner } from './delivery/pluginDeliverer.js';
 import { EventBus } from './events/bus.js';
 import { HealthReporter } from './health/reporter.js';
 import { EventLog } from './logs/logger.js';
 import { LogStore } from './logs/store.js';
 import { resolveHousePaths, resolveRoots, type HousePaths } from './paths.js';
 import { findCrossRootDuplicates } from './plugins/manifests.js';
+import { DelivererRegistry } from './plugins/deliverers.js';
 import { PanelRegistry } from './plugins/panels.js';
 import { registerActionRoutes } from './routes/actions.js';
 import { registerAgentRoutes } from './routes/agents.js';
@@ -96,6 +98,10 @@ export interface House {
   registry: AgentRegistry;
   /** 面板插件（`kind: 'panel'`）：静态页由宿主按版本号托管，不执行插件代码 */
   panels: PanelRegistry;
+  /** 投递器插件（`kind: 'deliverer'`）：清单 + 入口 + 权限，按渠道 id 被 sender 调用 */
+  delivererPlugins: DelivererRegistry;
+  /** 插件渠道的运行时；测试注入假执行器时不存在 */
+  pluginDeliverer?: PluginDeliveryRunner;
   state: AgentStateStore;
   runner: AgentRunner;
   scheduler: Scheduler;
@@ -191,6 +197,10 @@ export async function createHouse(options: HouseOptions): Promise<House> {
   const panels = new PanelRegistry({ dirs: pluginDirs });
   await panels.load();
 
+  // 投递器插件也是平铺的：它们要被真正执行，所以单独一张表（入口、权限、target 约定）
+  const delivererPlugins = new DelivererRegistry({ dirs: pluginDirs });
+  await delivererPlugins.load();
+
   // 私有副本的源与目标都问扫描结果要（P9 起插件可能来自两个根）
   const copy = new CopyService({
     actionDir: (id) => library.dirOf(id),
@@ -223,6 +233,12 @@ export async function createHouse(options: HouseOptions): Promise<House> {
         // 让它们看到和内核一样的目录，别按内核被启动时所在的位置去猜
         cwd: paths.root,
       });
+
+  // 插件渠道的运行时：起子进程这件事由动作执行器负责，本模块只管身份/配额/失败语义。
+  // 测试注入假执行器时不建它——那时插件渠道会得到一条明确的「运行时没接上」。
+  const pluginDeliverer = scriptExecutor
+    ? new PluginDeliveryRunner({ registry: delivererPlugins, executor: scriptExecutor, runCtx })
+    : undefined;
 
   const runner = new AgentRunner({
     paths,
@@ -261,6 +277,7 @@ export async function createHouse(options: HouseOptions): Promise<House> {
     library,
     registry,
     panels,
+    deliverers: delivererPlugins,
     indexer,
     scheduler,
     hub,
@@ -298,8 +315,16 @@ export async function createHouse(options: HouseOptions): Promise<House> {
     },
   });
   registerConfigRoutes(app, { config, reload });
-  registerSubscriptionRoutes(app, { config, outbox });
-  registerDelivererRoutes(app, { config });
+  registerSubscriptionRoutes(app, {
+    config,
+    outbox,
+    deliverers: delivererPlugins,
+  });
+  registerDelivererRoutes(app, {
+    config,
+    deliverers: delivererPlugins,
+    ...(pluginDeliverer ? { pluginDeliverer } : {}),
+  });
   registerPanelRoutes(app, { panels });
   registerActionRoutes(app, {
     actionDir: (id) => library.dirOf(id),
@@ -344,6 +369,7 @@ export async function createHouse(options: HouseOptions): Promise<House> {
     library,
     logStore,
     logs,
+    ...(pluginDeliverer ? { pluginDeliverer } : {}),
   });
 
   // 动作脚本要调内部接口：此刻路由已挂完，把 inject 接到执行器的运行绑定上。
@@ -371,6 +397,8 @@ export async function createHouse(options: HouseOptions): Promise<House> {
     copy,
     registry,
     panels,
+    delivererPlugins,
+    ...(pluginDeliverer ? { pluginDeliverer } : {}),
     state,
     runner,
     scheduler,

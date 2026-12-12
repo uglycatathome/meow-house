@@ -66,6 +66,13 @@ describe('从 connect 的入参里认出「连到哪」', () => {
     expect(endpointOf([])).toBeNull();
     expect(endpointOf([null])).toBeNull();
   });
+
+  it('Node 22 归一化后的包装对象要拆一层（否则所有 fetch 都被读成 localhost:0）', () => {
+    // net.Socket#connect 把多参数调用包成 { 0: options, 1: callback } 再进原型方法。
+    // 不拆这一层的话，「声明了 net:」和「没声明」会变成同一个结果：都连不出去。
+    const normalized = { 0: { host: '127.0.0.1', port: 57504, path: undefined }, 1: null };
+    expect(endpointOf([normalized])).toEqual({ host: '127.0.0.1', port: 57504 });
+  });
 });
 
 describe('闸门装上去之后', () => {

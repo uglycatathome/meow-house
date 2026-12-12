@@ -5,6 +5,65 @@
 
 ## 未发布
 
+### 订阅地址与插件体检
+
+- 订阅的「个人情况」改为**选填**：控制台不再因为留空挡住保存；留空时定制建议按通用口味生成
+  （服务端 schema 本来就是可空，这次只是把界面的硬校验去掉）。3D 小屋的订阅表单文案同步标注「选填」。
+- 订阅允许**不给收件地址**：`deliverer.requiresTarget: false` 的投递器插件（固定群机器人）
+  保存订阅时 target 可以留空；内置三种渠道与需要地址的插件仍会被拦下并说明原因。
+  订阅选项接口（`/api/subscription-options`、`/api/deliverers`）与本人订阅视图一并带上
+  `requiresTarget`，控制台据此去掉必填与占位文案。
+- 顺带放宽两处历史包袱：`config/subscriptions.md` 的 `target` 允许为空；
+  已发送记录里的 `deliveries[].target` 也允许为空（否则自带收件人的渠道投递成功后，
+  写回的数据下次读取会解析失败）。
+- `meow doctor` 新增「插件清单」检查：缺 `plugin.json`、JSON 写坏、`id` 与目录名不一致、
+  清单声明的 `entry` / `panel` 不存在，都点名到具体目录并让退出码非零。
+  这一项与 lock 检查分开——lock 管内容指纹，管不了「清单本身能不能读」。
+
+### 工程与文档
+
+- 四个包补上 README（npm 包页面此前显示「no README」）：各自说明用途、最小示例、
+  扩展点与边界，不重复仓库文档。
+- 控制台「发送渠道」：投递器清单坏掉时把错误逐条摆出来；渠道指向未安装的插件时
+  打「插件未安装」标记，不再只能靠「测试发送」失败才发现。
+- CI 补上派生文件漂移门禁：`manifests:check` / `lock:check` / `roster:check`
+  （「忘了重算就上线」不再只写在文档里）。
+
+### `@meow-house/testkit` 假宿主重写
+
+- `createFakeHost` 不再模拟旧版 HTTP 客户端（那种形状内核早就不认了），改成在内存里
+  重放**内部接口**：`/context` `/log` `/state` `/data` `/ai` `/prompt` `/secret/:name`
+  `/sources` `/memory` `/subscriptions` `/sent` `/outbox` `/outbox/:id/deliver`
+  `/delivery/daily|weekly` `/logs/summary`。路径、状态码与返回体都对齐
+  `packages/core/src/routes/internal.ts`。
+- 权限判定用 SDK 的同一份 `PermissionSet`：没声明就 403，并记进 `denials`；
+  `secret:` **先判权限再查登记**（403 与 404 不会互相泄露）。
+- 新增 `host.run(fn, { input, action, agentId, … })`：把运行绑定装上，
+  插件的默认导出可以原样跑（`await host.run(() => action())`）；
+  也提供 `secrets` / `records` / `batches` 预置与 `writes` / `logs` / `secretsRead` /
+  `deliveries` / `memories` / `states` 断言面。
+- 协作类接口（`/agents`、`/changes`、动作源码）**明确报「假宿主没实现」**，
+  不静默返回空；要测那类逻辑请用真实 `createHouse()` + `app.inject()`。
+- 破坏性：删掉 `FakeHost.client`（旧的 `@meow-house/sdk` `createHostClient` 形状）。
+  0.x 阶段先对齐真内核，比留一个「测得过、装上挂」的假客户端更有用。
+
+### 投递器插件（`kind: deliverer`）
+
+- 第三方可以往「发送渠道」里加一种新渠道：清单 `kind: "deliverer"` + `entry` +
+  `apiVersion: 2`，入口默认导出 `deliver(input, ctx)`，在内核的**独立子进程**里跑。
+- 配置里新增 `type: plugin`：`plugin` 指插件 id，`options` 只放非密钥配置；
+  密钥走 `config/secrets.md` + `ctx.secret('<名字>')`（复用 `secret:` 的权限闸门与审计）。
+- 失败语义三态打通：正常返回 = 成功；抛普通 `Error` = 重试（最多 3 次）；
+  抛 `DeferredDeliveryError` = 暂时发不出，**不消耗重试次数**。
+- 清单可选 `deliverer.requiresTarget`（默认 `true`）：`false` 表示渠道自带收件人，
+  配置与「测试发送」都不再要求地址。
+- 单次投递 30 秒 / 128MB，超时会被杀掉；声明 `net:` 才能出网（与动作同一道闸门）。
+- 内核新增 `DelivererRegistry`（扫两个根、入口必须在插件目录内、坏插件沿用上一版）；
+  控制台「发送渠道」页签可选 plugin 类型并编辑 options（JSON）。
+- **修掉一个 NetGuard 的真 bug**：Node 22 会把 `net.Socket#connect` 的多参数调用
+  归一化成一个包装对象，旧实现读成 `localhost:0`——结果「声明了 `net:` 也连不出去」。
+  现在会拆开这一层；子进程报错也会带上 `cause`，不再只剩一句 `fetch failed`。
+
 ### 面板插件（`kind: panel`，最小实现）
 
 - 第三方插件可以带一块静态面板：清单写 `panel: "dist/panel.html"`，

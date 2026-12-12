@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, type Plugin } from 'esbuild';
-import type { HostCall } from '@meow-house/sdk';
+import type { DelivererInput, HostCall } from '@meow-house/sdk';
 import { pluginMemoryError } from './quota.js';
 import type { ActionExecutor, ActionHandler, ActionRunHooks } from './runner.js';
 import type { CatState, ResolvedAction } from './types.js';
@@ -71,6 +71,37 @@ export interface ScriptExecutorOptions {
 
 /** 默认兜底时限；运行器给了 deadline 就用运行器的（更早）。 */
 const DEFAULT_HARD_TIMEOUT_MS = 10 * 60 * 1000;
+
+/**
+ * 执行子进程时**宿主这一侧**要提供的东西。动作与投递器共用同一条执行路径，
+ * 差别只在 `label`（报错文案的主语）与 `setState`（投递器不换猫的姿势）。
+ */
+interface ChildRunHooks {
+  log: (line: string) => void;
+  setState?: (state: CatState) => void;
+  runToken: string;
+  /** 截止时刻（毫秒）；0 = 不设，只靠硬超时兜底 */
+  deadlineAt?: number;
+  /** 0 = 不限 */
+  memoryLimitBytes?: number;
+  /** 报错文案的主语，如 `action rss-fetch`、`投递器 feishu` */
+  label: string;
+}
+
+/** 投递器的一次执行：一条消息 + 这一条渠道的配置。 */
+export interface DelivererRunOptions {
+  pluginId: string;
+  /** 清单 `entry` 解出来的绝对路径 */
+  entryPath: string;
+  /** 清单里 `net:` 的前缀（`null` = 可信、不装闸门） */
+  net: string[] | null;
+  runId: string;
+  runToken: string;
+  input: DelivererInput;
+  deadlineAt: number;
+  memoryLimitBytes?: number;
+  log?: (line: string) => void;
+}
 
 /** 截止点到了之后再留一点余量才杀：让运行器先记下「超时」，杀进程只是收尾。 */
 const KILL_GRACE_MS = 250;
@@ -281,7 +312,7 @@ export class ScriptActionExecutor implements ActionExecutor {
       // 装配漏了 bindHost 时不能假装成功：记录里要能看出是宿主没接上
       throw new Error('执行器没有接上宿主（bindHost 未调用）');
     }
-    const bundle = mode === 'script' ? await this.bundle(action) : null;
+    const bundle = mode === 'script' ? await this.bundle({ id: action.id, scriptPath: action.scriptPath! }) : null;
     const harness = await this.ensureHarness();
     const spec: StartSpec = {
       bundle,
@@ -309,16 +340,64 @@ export class ScriptActionExecutor implements ActionExecutor {
       },
       memoryLimitBytes: hooks.memoryLimitBytes ?? 0,
     };
-    return this.execute(harness, spec, hooks, action);
+    return this.execute(harness, spec, {
+      log: hooks.log,
+      setState: (state) => hooks.setState(state),
+      runToken: hooks.runToken,
+      deadlineAt: hooks.deadlineAt,
+      memoryLimitBytes: hooks.memoryLimitBytes,
+      label: `action ${action.id}`,
+    });
+  }
+
+  /**
+   * 跑一次投递器（`kind: 'deliverer'`）。
+   *
+   * 与动作共用同一条执行路径——打包、net 闸门、RSS 计量、超时真杀、关屋收尸
+   * 全是现成的，投递器没有理由另起一份。差别只有三点：
+   * 1. 报文里带 `deliver` 入参，harness 调入口的 `default(input, ctx)`；
+   * 2. 没有「动作」这个概念，`binding.action` 是 null；
+   * 3. 失败沿错误名回传（`DeferredDeliveryError` 要在投递层还原成 deferred）。
+   */
+  async runDeliverer(options: DelivererRunOptions): Promise<void> {
+    if (!this.host) {
+      throw new Error('执行器没有接上宿主（bindHost 未调用）');
+    }
+    const bundle = await this.bundle({
+      id: `deliverer-${options.pluginId}`,
+      scriptPath: options.entryPath,
+    });
+    const harness = await this.ensureHarness();
+    const spec: StartSpec = {
+      bundle,
+      mode: 'deliver',
+      net: options.net,
+      deliver: options.input,
+      binding: {
+        // 投递器不是「某只猫的一次运行」：agentId 用插件 id，trigger 固定 delivery，
+        // 审计里因此能分清「谁在读密钥」——是投递器，不是某只猫。
+        agentId: options.pluginId,
+        runId: options.runId,
+        trigger: 'delivery',
+        chain: [],
+        depth: 0,
+        parentRunId: null,
+        authorizedTargets: [],
+        input: null,
+      },
+      memoryLimitBytes: options.memoryLimitBytes ?? 0,
+    };
+    await this.execute(harness, spec, {
+      log: options.log ?? (() => undefined),
+      runToken: options.runToken,
+      deadlineAt: options.deadlineAt,
+      memoryLimitBytes: options.memoryLimitBytes ?? 0,
+      label: `投递器 ${options.pluginId}`,
+    });
   }
 
   /** 起子进程、跑完这一步。所有异常出口都归到「这一步失败」，不往上抛成整班崩。 */
-  private execute(
-    harness: string,
-    spec: StartSpec,
-    hooks: ActionRunHooks,
-    action: ResolvedAction,
-  ): Promise<unknown> {
+  private execute(harness: string, spec: StartSpec, hooks: ChildRunHooks): Promise<unknown> {
     const host = this.host!;
     return new Promise<unknown>((resolve, reject) => {
       const child = spawn(process.execPath, [harness], {
@@ -399,12 +478,12 @@ export class ScriptActionExecutor implements ActionExecutor {
         if (settled) return;
         if (killedByDeadline) {
           // 运行器那边已经记了「超时」，这里只是收尸
-          fail(new Error(`action ${action.id} 超时，插件子进程已被终止`));
+          fail(new Error(`${hooks.label} 超时，插件子进程已被终止`));
           return;
         }
         fail(
           new Error(
-            `action ${action.id} 的插件子进程异常退出（code ${String(code)}, signal ${String(signal)}）${stderrNote()}`,
+            `${hooks.label} 的插件子进程异常退出（code ${String(code)}, signal ${String(signal)}）${stderrNote()}`,
           ),
         );
       });
@@ -417,7 +496,7 @@ export class ScriptActionExecutor implements ActionExecutor {
             hooks.log(message.line);
             return;
           case 'state':
-            hooks.setState(message.state as CatState);
+            hooks.setState?.(message.state as CatState);
             return;
           case 'rss': {
             peakRss = Math.max(peakRss, message.bytes);
@@ -458,7 +537,11 @@ export class ScriptActionExecutor implements ActionExecutor {
             else {
               const detail = stderrNote();
               const text = detail ? `${message.error.message}${detail}` : message.error.message;
-              fail(new Error(text));
+              const error = new Error(text);
+              // 错误名要过桥：投递器抛 DeferredDeliveryError 时，宿主必须认出
+              // 「这只是暂时发不出去」，否则一次额度问题就会烧掉三次重试
+              if (message.error.name) error.name = message.error.name;
+              fail(error);
             }
             return;
           default:
@@ -490,14 +573,14 @@ export class ScriptActionExecutor implements ActionExecutor {
    * SDK 也一起打进去——里面的 `ctx` 靠 `globalThis` 上的 ALS 槽位找运行绑定，
    * 所以「打包进来的第二份副本」照样能看见引导程序设的绑定。
    */
-  private bundle(action: ResolvedAction): Promise<string> {
-    const scriptPath = action.scriptPath!;
+  private bundle(target: { id: string; scriptPath: string }): Promise<string> {
+    const scriptPath = target.scriptPath;
     const dir = path.dirname(scriptPath);
     // 每次都重新算指纹：改完脚本要能立刻生效，不能靠「进程重启」才对。
     // 指纹便宜（只 readdir + stat），而产物名带指纹，没改动时只是 fs 走一遍。
     return (async () => {
       const stamp = await fingerprint(dir);
-      const outDir = path.join(this.cacheDir, action.id);
+      const outDir = path.join(this.cacheDir, target.id);
       await mkdir(outDir, { recursive: true });
       const outfile = path.join(outDir, `${stamp}.mjs`);
       const inflight = this.building.get(outfile);
@@ -517,9 +600,9 @@ export class ScriptActionExecutor implements ActionExecutor {
             plugins: [this.sdkPlugin()],
           });
           if (result.errors.length > 0) {
-            throw new Error(`打包 ${action.id} 失败: ${result.errors[0]?.text ?? '未知错误'}`);
+            throw new Error(`打包 ${target.id} 失败: ${result.errors[0]?.text ?? '未知错误'}`);
           }
-          if (!existsSync(outfile)) throw new Error(`打包 ${action.id} 没有产出 ${outfile}`);
+          if (!existsSync(outfile)) throw new Error(`打包 ${target.id} 没有产出 ${outfile}`);
         }
         // 新产物落盘之后才清理旧的：先删后建会让并发的那一步读到空目录
         await pruneStale(outDir, path.basename(outfile));
