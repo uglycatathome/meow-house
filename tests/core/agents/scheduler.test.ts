@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../../../packages/core/src/events/bus.ts';
@@ -133,6 +134,69 @@ describe('Scheduler', () => {
 
     expect(calls).toEqual([{ agentId: 'listener', trigger: 'event', options: {} }]);
     expect(published).toEqual(['data.changed']);
+    await scheduler.stop();
+  });
+
+  it('非 inbox/channels 区域（如 outbox）的路径不触发频道事件', async () => {
+    const calls: Array<{ agentId: string }> = [];
+    const paths = await makeTempRoot('meow-sched-');
+    const scheduler = new Scheduler({
+      registry: registryOf([cat({ id: 'listener', triggers: [{ event: 'channel:outbox' }] })]),
+      runner: fakeRunner(calls as never),
+      dataDir: paths.data,
+      debounceMs: 10,
+      watch: false,
+    });
+
+    scheduler.notifyDataFile(path.join(paths.data, 'outbox', '2026-12-19', 'x.md'));
+    await sleep(60);
+
+    expect(calls).toEqual([]);
+    await scheduler.stop();
+  });
+
+  it('start 只监听 inbox，不监听 channels（避免历史文件耗尽 inotify watch）', async () => {
+    const paths = await makeTempRoot('meow-sched-');
+    await mkdir(path.join(paths.data, 'inbox'), { recursive: true });
+    await mkdir(path.join(paths.data, 'channels', 'news', '2026-12-19'), { recursive: true });
+    const scheduler = new Scheduler({
+      registry: registryOf([cat()]),
+      runner: fakeRunner([]),
+      dataDir: paths.data,
+    });
+
+    scheduler.start();
+    await sleep(400);
+
+    const watcher = (scheduler as unknown as {
+      watcher: { getWatched: () => Record<string, string[]> } | null;
+    }).watcher;
+    const dirs = Object.keys(watcher?.getWatched() ?? {}).map((dir) => dir.split(path.sep).join('/'));
+    expect(dirs.some((dir) => dir.endsWith('/data/inbox'))).toBe(true);
+    expect(dirs.some((dir) => dir.includes('/data/channels'))).toBe(false);
+
+    await scheduler.stop();
+  });
+
+  it('watcher 报错（如 ENOSPC）降级为告警，不变成未捕获异常', async () => {
+    const paths = await makeTempRoot('meow-sched-');
+    await mkdir(path.join(paths.data, 'inbox'), { recursive: true });
+    const logged: string[] = [];
+    const scheduler = new Scheduler({
+      registry: registryOf([cat()]),
+      runner: fakeRunner([]),
+      dataDir: paths.data,
+      logs: { record: (type: string) => logged.push(type) } as never,
+    });
+
+    scheduler.start();
+    await sleep(200);
+    const watcher = (scheduler as unknown as {
+      watcher: { emit: (event: string, error: Error) => boolean } | null;
+    }).watcher;
+    expect(() => watcher!.emit('error', new Error('ENOSPC: file watchers'))).not.toThrow();
+    expect(logged).toContain('system.watch');
+
     await scheduler.stop();
   });
 

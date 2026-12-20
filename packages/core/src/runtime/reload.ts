@@ -104,6 +104,12 @@ export class ReloadCoordinator {
         }, 300),
       );
     });
+    // 监听器出错（ENOSPC / 权限等）不能变成未捕获异常把整个进程带走：降级为告警。
+    watcher.on('error', (error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      this.opts.logs?.record('system.watch', { kind, error: message }, { level: 'warn' });
+      this.opts.logger.error({ err: error, kind }, 'file watcher error');
+    });
     this.watchers.push(watcher);
   }
 

@@ -7,11 +7,11 @@ import { makeTempRoot } from '../helpers.ts';
 
 const io = { read: ['news-feed'], write: ['news-feed', 'daily-digest'] };
 
-async function makeService() {
+async function makeService(onWrite?: (file: string) => void) {
   const paths = await makeTempRoot('meow-test-data-');
   const dedupe = new DedupeIndex(path.join(paths.data, 'index', 'dedupe.md'));
   await dedupe.load();
-  return { paths, dedupe, service: new DataService({ paths, dedupe }) };
+  return { paths, dedupe, service: new DataService({ paths, dedupe, onWrite }) };
 }
 
 describe('DataService.write', () => {
@@ -77,6 +77,31 @@ describe('DataService.write', () => {
         { zone: 'outbox', channel: 'outbox', body: 'x' },
       ),
     ).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
+  it('写盘成功后通知实际文件路径（频道事件走这里，不再依赖目录监听）', async () => {
+    const written: string[] = [];
+    const { paths, service } = await makeService((file) => written.push(file));
+    await service.write(
+      { agentId: 'news-editor', io },
+      { zone: 'channels', channel: 'daily-digest', body: 'x', title: 'a' },
+    );
+
+    expect(written).toHaveLength(1);
+    expect(path.relative(paths.data, written[0]!)).toMatch(/^channels[\\/]daily-digest[\\/]/);
+  });
+
+  it('写入被拒绝时不通知', async () => {
+    const written: string[] = [];
+    const { service } = await makeService((file) => written.push(file));
+    await expect(
+      service.write(
+        { agentId: 'news-editor', io: { read: [], write: [] } },
+        { zone: 'channels', channel: 'daily-digest', body: 'x' },
+      ),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+
+    expect(written).toEqual([]);
   });
 });
 

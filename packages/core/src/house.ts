@@ -176,7 +176,9 @@ export async function createHouse(options: HouseOptions): Promise<House> {
 
   const dedupe = new DedupeIndex(path.join(paths.data, 'index', 'dedupe.md'));
   await dedupe.load();
-  const data = new DataService({ paths, dedupe });
+  // scheduler 在 data 之后才构造：先挂转发函数，构造完再把「写盘通知」接上去。
+  let notifyDataWritten: ((file: string) => void) | null = null;
+  const data = new DataService({ paths, dedupe, onWrite: (file) => notifyDataWritten?.(file) });
 
   const sessions = new SessionStore(sessionFilePath(paths));
   await sessions.load();
@@ -266,6 +268,8 @@ export async function createHouse(options: HouseOptions): Promise<House> {
     // 面板改完 reload 即重建；漏跑交给 watchdog 补同一封，不会凭空多出一封。
     dynamicCron: () => deliveryCron(config.getDailyDelivery(), config.getWeeklyDelivery()),
   });
+  // 频道事件不再靠监听 data/channels（历史文件会把 inotify watch 用尽），改由写盘后通知。
+  notifyDataWritten = (file) => scheduler.notifyDataFile(file);
 
   const outbox = new OutboxService({ paths, logs });
   const health = new HealthReporter({ config, outbox, logStore, logs });

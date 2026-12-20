@@ -27,7 +27,7 @@ export interface AgentRunnerPort {
 export interface SchedulerOptions {
   registry: AgentRegistryPort;
   runner: AgentRunnerPort;
-  /** 数据根目录（`data/`）。监听 `<data>/inbox` 与 `<data>/channels`。 */
+  /** 数据根目录（`data/`）。只监听 `<data>/inbox`；`channels` 由写入方调用 notifyDataFile 通知。 */
   dataDir: string;
   hub?: AgentEventPort;
   events?: EventBus;
@@ -144,11 +144,26 @@ export class Scheduler {
     this.events?.on('agent.sick', (event) => this.onInternalEvent(event));
 
     if (this.shouldWatch) {
-      this.watcher = chokidar.watch([path.join(this.dataDir, 'inbox'), path.join(this.dataDir, 'channels')], {
+      // 只监听 inbox：那里是外部直接落盘的地方，文件量由投递决定，很小。
+      // **不监听 channels**：每条稿件一个文件、按保留期累积，chokidar 递归监听会随
+      // 历史文件线性增长，最终耗尽 fs.inotify.max_user_watches 并抛 ENOSPC
+      // （线上 VM 2026-12-18 因此在 04:11 起崩溃循环一整天，08:00 日报连续漏发）。
+      // 频道事件改由 DataService 在写盘成功后调用 notifyDataFile，语义不变，
+      // 且与历史文件数量无关。
+      this.watcher = chokidar.watch(path.join(this.dataDir, 'inbox'), {
         ignoreInitial: true,
         depth: 4,
       });
       this.watcher.on('add', (file) => this.notifyDataFile(file));
+      // 监听器出错（ENOSPC / 权限等）不能变成未捕获异常把整个进程带走：
+      // 频道事件还有 DataService 的写盘通知兜底，这里降级为一条告警。
+      this.watcher.on('error', (error) => {
+        this.logs?.record(
+          'system.watch',
+          { error: error instanceof Error ? error.message : String(error) },
+          { level: 'warn' },
+        );
+      });
     }
 
     // 补跑：启动时先看一眼（覆盖「重启期间漏掉的那班」），之后每 10 分钟看一次
@@ -338,7 +353,10 @@ export class Scheduler {
   }
 
   /**
-   * 数据文件落盘 → 频道事件。用相对路径取 zone/channel，不按 `split('data')` 找：
+   * 数据文件落盘 → 频道事件。主要调用方是 DataService（写完记录后直接通知），
+   * inbox 的 chokidar 监听是兜底（外部脚本直接放文件时也能触发）。
+   *
+   * 用相对路径取 zone/channel，不按 `split('data')` 找：
    * `dataDir` 允许被 `MEOW_ROOT` 改到任何位置，目录名不必叫 `data`。
    *
    * 做成公开方法是为了可测：chokidar 的时序在 CI 上不可控，测试直接喂路径即可，
@@ -350,7 +368,7 @@ export class Scheduler {
     const parts = relative.split(path.sep);
     const zone = parts[0];
     const channel = parts[1];
-    if (!zone || !channel) return;
+    if ((zone !== 'inbox' && zone !== 'channels') || !channel) return;
     if (this.debounce.has(channel)) return;
 
     // 一次抓取会连着写十几条记录，逐条触发等于让同一只猫排十几次队

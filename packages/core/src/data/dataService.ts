@@ -34,6 +34,12 @@ export class DataError extends Error {
 export interface DataServiceOptions {
   paths: HousePaths;
   dedupe: DedupeIndex;
+  /**
+   * 写盘成功后的通知（频道事件用）。
+   * 监听 channels 目录会随历史文件增长耗尽 inotify watch（2026-12-18 的崩溃循环），
+   * 所以改成写入点主动通知。
+   */
+  onWrite?: (file: string) => void;
 }
 
 /** 频道名直接进路径，必须先卡住 `../` 之类的东西。 */
@@ -50,10 +56,12 @@ const ZONES: Zone[] = ['inbox', 'channels', 'outbox', 'sent', 'archive'];
 export class DataService {
   private readonly dataRoot: string;
   private readonly dedupe: DedupeIndex;
+  private readonly onWrite?: (file: string) => void;
 
   constructor(opts: DataServiceOptions) {
     this.dataRoot = opts.paths.data;
     this.dedupe = opts.dedupe;
+    this.onWrite = opts.onWrite;
   }
 
   async write(ctx: ActorInput | Actor, input: RecordInput): Promise<DataRecord> {
@@ -101,6 +109,7 @@ export class DataService {
     });
     await writeMd(file, frontMatterOf(record), record.body);
     if (record.dedupe_key) await this.dedupe.add(record.dedupe_key, record.id, record.created_at);
+    this.onWrite?.(file);
     return record;
   }
 
