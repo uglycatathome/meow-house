@@ -12,6 +12,8 @@
 > 3D 首页的名册由插件派生、访客零 `/api` 请求。
 > 想写插件请直接看 **[docs/plugin-guide.md](docs/plugin-guide.md)**。
 
+![meow-house 猫屋首页](docs/meow-house-home.jpg)
+
 ## 仓库结构
 
 ```
