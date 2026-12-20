@@ -209,9 +209,67 @@ describe('LogStore', () => {
     expect(attention).toContain('- 无');
     expect(attention).not.toContain('- 存在 1 条 error 级事件');
     expect(attention).not.toContain('- 投递兜底补跑');
-    expect(attention).toContain('另有 1 条 error 级事件');
+    // run.finished 的失败已由「按猫失败计数」认领，不再重复算兜底 error
+    expect(attention).not.toContain('error 级事件');
     expect(attention).toContain('兜底补跑 1 次');
     expect(attention).toContain('未达提醒门槛');
+  });
+
+  it('部署窗口的已恢复故障不叫醒：重载失败/失败运行/重启前越权都不重复计入', async () => {
+    const { store } = await setup();
+    await store.append(entry('2026-12-19T18:41:25+08:00', 'system.reload', { kind: 'boot', ok: true, errors: [] }));
+    await store.append(
+      entry('2026-12-19T18:41:25+08:00', 'system.reload', {
+        kind: 'dynamic-cron',
+        ok: false,
+        errors: ['daily-delivery: agent siamese 不存在'],
+      }, 'error'),
+    );
+    await store.append(
+      entry('2026-12-19T18:41:25+08:00', 'system.reload', {
+        kind: 'dynamic-cron',
+        ok: false,
+        errors: ['weekly-delivery: agent siamese 不存在'],
+      }, 'error'),
+    );
+    await store.append(
+      entry('2026-12-19T18:45:41+08:00', 'internal.denied', { status: 403, url: '/api/internal/outbox' }, 'warn', 'postcat'),
+    );
+    await store.append(
+      entry('2026-12-19T18:45:41+08:00', 'run.finished', { status: 'failed', duration_ms: 10, error: '403' }, 'error', 'postcat'),
+    );
+    await store.append(entry('2026-12-19T18:45:41+08:00', 'trigger.retry', { trigger: 'catchup', attempt: 1 }, 'warn', 'postcat'));
+    await store.append(
+      entry('2026-12-19T18:45:49+08:00', 'internal.denied', { status: 403, url: '/api/internal/outbox' }, 'warn', 'postcat'),
+    );
+    await store.append(
+      entry('2026-12-19T18:45:49+08:00', 'run.finished', { status: 'failed', duration_ms: 10, error: '403' }, 'error', 'postcat'),
+    );
+    // 修复后重建，健康启动 + 邮差运行成功
+    await store.append(entry('2026-12-19T18:50:25+08:00', 'system.reload', { kind: 'boot', ok: true, errors: [] }));
+    await store.append(
+      entry('2026-12-19T18:50:39+08:00', 'run.finished', { status: 'success', duration_ms: 10 }, 'info', 'postcat'),
+    );
+
+    const text = await store.summary('2026-12-19');
+    const attention = text.slice(text.indexOf('## 需要关注'));
+    expect(attention).toContain('- 无');
+    expect(attention).not.toContain('error 级事件');
+    expect(attention).not.toContain('- 存在越权拒绝调用');
+    expect(attention).toContain('重载失败 2 次（随后已恢复）');
+    expect(attention).toContain('2 次越权拒绝调用（随后已健康重启');
+  });
+
+  it('最近一次健康启动之后的越权拒绝仍然叫醒', async () => {
+    const { store } = await setup();
+    await store.append(entry('2026-12-19T08:00:00+08:00', 'system.reload', { kind: 'boot', ok: true, errors: [] }));
+    await store.append(
+      entry('2026-12-19T10:00:00+08:00', 'internal.denied', { status: 403, url: '/api/internal/outbox' }, 'warn', 'postcat'),
+    );
+
+    const text = await store.summary('2026-12-19');
+    const attention = text.slice(text.indexOf('## 需要关注'));
+    expect(attention).toContain('- 存在越权拒绝调用 1 次');
   });
 
   it('投递重试成功不算失败，只在摘要里留一句重试', async () => {

@@ -582,15 +582,47 @@ export class LogStore {
       }
     }
     // 「存在 N 条 error 级事件」是兜底项，只数「没人认领」的 error：
-    // - `ai.error` 最终都表现为运行失败或重试成功，按猫计数已经覆盖；
-    // - 重试成功的失败运行已经自愈，再数一遍等于一次故障叫醒两回。
-    const aiErrors = entries.filter((entry) => entry.type === 'ai.error' && entry.level === 'error').length;
-    const healed = Math.min(retriedTotal, failedRuns.length);
-    const strayErrors = Math.max(0, error - aiErrors - healed);
+    // - `ai.error` / `run.finished` 由上面的按猫失败计数覆盖；
+    // - `system.reload` 由下面的重载规则覆盖；
+    // - `delivery.nudge` / `delivery.finished` 由投递规则覆盖。
+    // 以前只扣掉重试自愈的失败次数，结果已恢复的部署窗口（2 条重载失败 + 1 次失败运行）
+    // 既在各自规则里被降级，又在这里被重复计数，凑够 2 条就误发微信。
+    const CLAIMED_ERROR_TYPES = new Set([
+      'ai.error',
+      'run.finished',
+      'system.reload',
+      'delivery.nudge',
+      'delivery.finished',
+    ]);
+    const strayErrors = entries.filter(
+      (entry) => entry.level === 'error' && !CLAIMED_ERROR_TYPES.has(entry.type),
+    ).length;
     if (strayErrors >= ATTENTION_ERROR_MIN) attention.push(`存在 ${strayErrors} 条 error 级事件`);
     else if (strayErrors > 0) muted.push(`${strayErrors} 条 error 级事件（不到 ${ATTENTION_ERROR_MIN} 条）`);
-    const denied = entries.filter((entry) => entry.type === 'internal.denied').length;
-    if (denied > 0) attention.push(`存在越权拒绝调用 ${denied} 次`);
+
+    // 越权拒绝只在最近一次健康启动之后仍有发生才叫醒：部署/改配置期间插件清单漏权限
+    // 会被 403 拒绝，重启加载新清单后就不再出现（12-19 的 postcat 403 即此类）。
+    // 重启前的拒绝仍留在「猫际协作与越权」正文里供人工查看，但不算当前风险。
+    const deniedEntries = entries
+      .map((entry, index) => ({ entry, index }))
+      .filter((item) => item.entry.type === 'internal.denied');
+    let lastHealthyBoot = -1;
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const entry = entries[i]!;
+      if (entry.type === 'system.reload' && entry.data.kind === 'boot' && entry.data.ok !== false) {
+        const errors = entry.data.errors;
+        if (!Array.isArray(errors) || errors.length === 0) {
+          lastHealthyBoot = i;
+          break;
+        }
+      }
+    }
+    const deniedNow = deniedEntries.filter((item) => item.index > lastHealthyBoot).length;
+    const deniedBeforeBoot = deniedEntries.length - deniedNow;
+    if (deniedNow > 0) attention.push(`存在越权拒绝调用 ${deniedNow} 次`);
+    if (deniedBeforeBoot > 0) {
+      muted.push(`${deniedBeforeBoot} 次越权拒绝调用（随后已健康重启，不计入当前风险）`);
+    }
     // 失效 token 不算越权：部署会重建容器，被杀的子进程手里那张票就失效了，
     // 它下一次调内部接口必然 401。只有量级异常（像有人在扫接口）才值得提醒。
     const staleTokens = entries.filter((entry) => entry.type === 'internal.stale-token').length;
