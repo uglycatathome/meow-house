@@ -1,0 +1,11 @@
+{
+	# 只留 HTTP/1.1，不要加回 h2。
+	servers {
+		protocols h1
+	}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}
