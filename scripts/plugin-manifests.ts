@@ -92,8 +92,9 @@ export function permissionsFor(meta: ActionMeta, sourceText: string): string[] {
   // Outbox 三档分开声明：入队（写队列）、读队列、真发出去。
   // 只看 `ctx.outbox` 会把「能排队」和「能替用户发信」混成一件事。
   if (/ctx\.outbox\.(enqueue|enqueueOrReplace)\s*\(/.test(sourceText)) permissions.push('outbox:write');
-  if (/ctx\.outbox\.get\s*\(/.test(sourceText)) permissions.push('outbox:read');
-  if (/ctx\.outbox\.(pending|deliver)\s*\(/.test(sourceText)) permissions.push('outbox:deliver');
+  // pending 查队列也要走 outbox:read；漏了它 deliver-outbox 会在发信前被 403 拦死。
+  if (/ctx\.outbox\.(get|pending)\s*\(/.test(sourceText)) permissions.push('outbox:read');
+  if (/ctx\.outbox\.deliver\s*\(/.test(sourceText)) permissions.push('outbox:deliver');
 
   return [...new Set(permissions)];
 }

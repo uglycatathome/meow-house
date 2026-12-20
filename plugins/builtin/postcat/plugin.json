@@ -9,6 +9,7 @@
   "permissions": [
     "data:read:invest-weekly",
     "outbox:write",
+    "outbox:read",
     "outbox:deliver"
   ],
   "entry": "agent.md",

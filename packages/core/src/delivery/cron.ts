@@ -6,8 +6,8 @@
  * 同一处修改；`send_at` 只用于界面展示，别在别处再写一份 cron。
  */
 
-/** 送信猫的品种 slug（原 postcat）。 */
-export const DELIVERY_AGENT = 'siamese';
+/** 送信猫的插件 id（`plugins/builtin/postcat`）。 */
+export const DELIVERY_AGENT = 'postcat';
 
 export interface DeliverySchedule {
   id: string;

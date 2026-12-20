@@ -70,6 +70,16 @@ describe('内置插件清单', () => {
     expect([...Object.values(BREED_SLUGS)].sort()).toEqual([...breeds].sort());
   });
 
+  it('投递链路同时声明 outbox:read 与 outbox:deliver（pending 查队列需要 read）', async () => {
+    const collected = await collectManifests();
+    const deliver = collected.actions.find((item) => item.manifest.id === 'deliver-outbox');
+    expect(deliver?.manifest.permissions).toEqual(expect.arrayContaining(['outbox:read', 'outbox:deliver']));
+    const postcat = collected.agents.find((item) => item.manifest.id === 'postcat');
+    expect(postcat?.manifest.permissions).toEqual(
+      expect.arrayContaining(['outbox:read', 'outbox:write', 'outbox:deliver']),
+    );
+  });
+
   it('插件只依赖 node: 与 @meow-house/sdk，不认识内核', async () => {
     const collected = await collectManifests();
     for (const item of [...collected.actions, ...collected.agents]) {

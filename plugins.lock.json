@@ -49,7 +49,7 @@
       "kind": "action",
       "version": "0.1.0",
       "entry": "main.ts",
-      "hash": "sha256:652de2e2e0068a76299f60ac16bd534394d053a6b802e19e2dc9efc53cca9764"
+      "hash": "sha256:b800217226f83d4049c6b42213c767356dcc4e03680c93bb3c61ff24ae849e3b"
     },
     {
       "id": "denoise",
@@ -119,7 +119,7 @@
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:4fefad6ac3a3d5f281b0a98c253fbfc8e38d5c7adfd04794be51d24c6cc0316d"
+      "hash": "sha256:39fe62c8eed3d7e395ffb0def5ef880a96ac22aa7f278d0dba924cf47ef00ab2"
     },
     {
       "id": "propose",
