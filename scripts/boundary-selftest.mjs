@@ -103,6 +103,14 @@ const cases = [
     expect: 0,
   },
   {
+    name: 'docker-compose 挂载路径不应误报为 Windows 绝对路径',
+    files: {
+      ...base(),
+      'docker-compose.yml': 'services:\n  app:\n    volumes:\n      - ./config:/app/config\n      - ./data:/app/data\n',
+    },
+    expect: 0,
+  },
+  {
     name: '家庭描述应被拦',
     files: { ...base(), 'docs/profile.md': '画像：单薪，有一个未满周岁的孩子\n' },
     expect: 1,
