@@ -18,8 +18,8 @@ io: { read: [], write: [] }
 # 3D 小屋里的自我介绍。跟着插件走，换一座小屋不用房主再写一遍（apiVersion 2）。
 copy:
   room: G
-  greeting: "（打了个哈欠，还是爬起来了）谁不舒服？"
-  intro: "我是诊疗师。不排班，只在某只猫连续失败、调度卡住或状态坏掉的时候被叫醒：查日志、把那一班重跑回来、修好再记一笔。修不动就叫人，不硬撑。"
+  greeting: "（揉着眼睛爬起来）哪只猫出问题了？"
+  intro: "我平常不值班。哪只猫连着出错、卡住了，才来叫我。我先翻记录查清楚，能修的修好，修不好就找你。"
 actions:
   - { id: triage, mode: reference, params: {} }
   - { id: diagnose, mode: reference, params: {} }

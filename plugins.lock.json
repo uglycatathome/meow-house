@@ -28,7 +28,7 @@
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:82d6e6eeee4308f9f004428d2e4c4d32a768b2b040df5b30cba9eba96ea26dad"
+      "hash": "sha256:558f2fac2e457b12b144657dbf3aa227be32b50deb5bb7ecc16331581dfe757a"
     },
     {
       "id": "classify",
@@ -70,21 +70,21 @@
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:583786f52293386f2284e90834980de350ac155ec80fec2f075480cc2a4e8525"
+      "hash": "sha256:bf907c4a592b41c72c085854ef7d0e957117aeee50fbde6e73cb52a74e45e161"
     },
     {
       "id": "doctor-cat",
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:35a97373f4bfab00df67aedcf724daf3039b5c5e5460052e4ea5d08037d60c47"
+      "hash": "sha256:0cdb4959dd3c0e24aeb1a57f3aa0bb9bf557bcac6cb716dff064320d528d14fc"
     },
     {
       "id": "invest-cat",
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:4ad1ebbb2425d693939f12bbef113ad30fbec76e4d5b850a34a31b0236528f51"
+      "hash": "sha256:1d8b487d9517defd6707d2053ed4e1db6fe36c29b9ce7dd6a1c4673179ece21d"
     },
     {
       "id": "invest-position",
@@ -105,7 +105,7 @@
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:86dbbef7c74d6315289665b4e376a5bd2878b2e944bbc527a7a8f5d70568534a"
+      "hash": "sha256:da2cc81fe792fff55a59cc6d1aea717f216646d3c1cfecee22f30d678f881828"
     },
     {
       "id": "patch",
@@ -119,7 +119,7 @@
       "kind": "agent",
       "version": "0.1.0",
       "entry": "agent.md",
-      "hash": "sha256:39fe62c8eed3d7e395ffb0def5ef880a96ac22aa7f278d0dba924cf47ef00ab2"
+      "hash": "sha256:1abece1d142c85a5a1113f47f6e9eac9272d9e818afd261d04387f07c5b8643f"
     },
     {
       "id": "propose",

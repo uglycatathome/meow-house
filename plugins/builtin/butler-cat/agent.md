@@ -15,8 +15,8 @@ io: { read: [], write: [] }
 # 3D 小屋里的自我介绍。跟着插件走，换一座小屋不用房主再写一遍（apiVersion 2）。
 copy:
   room: L
-  greeting: "钥匙在我这儿。屋里都看过了，就等你一句话。"
-  intro: "我是管家。每周一 10:00 把屋子巡一遍：另外五只猫的配置、动作库、最近的日志逐项对；发现该修的就写成一份方案递给你，不擅自改配置。平时屋子安静，就是我在门口守着。"
+  greeting: "屋里刚转完一圈，都好。有事喊我。"
+  intro: "我平时就守在门口。每周一上午十点，我会把屋子挨个看一遍，看看别的猫有没有出岔子。真发现什么，我写下来给你，改不改你定。"
 actions:
   - { id: audit-scan, mode: reference, params: {} }
   - { id: audit-review, mode: reference, params: {} }
