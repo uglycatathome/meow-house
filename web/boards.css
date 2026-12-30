@@ -432,6 +432,11 @@
     max-height: calc(100vh - 40px);
     max-height: calc(100dvh - 30px - env(safe-area-inset-bottom));
     padding: 14px 12px 10px;
+    /* 小屏上瓦片边框太抢眼：和对话纸 / 配置页一致，换成细边圆角面板 */
+    border: 1px solid rgba(232, 189, 114, .3);
+    border-radius: 14px;
+    background: rgba(38, 25, 18, .97);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .5);
   }
   #furn-panel .fp-stats { grid-template-columns: repeat(2, 1fr); }
   #furn-panel .fp-doors { grid-template-columns: 1fr; }
