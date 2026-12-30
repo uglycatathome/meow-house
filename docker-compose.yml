@@ -12,6 +12,9 @@ services:
       - ./config:/app/config
       - ./data:/app/data
       - ./runtime:/app/runtime
+      # 投资猫的公开快照（research/ 不进仓也不进镜像，运行时只读挂卷）：
+      # 电视的 /api/invest/* 与投资猫的日更动作都从 /app/research 读，缺了会 503 / ENOENT。
+      - ./research:/app/research:ro
     expose:
       - "3000"
 

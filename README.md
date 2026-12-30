@@ -63,6 +63,10 @@ meow plugin add . --root /path/to/house     # 目录 / .tgz / npm 包名都吃
 > 两个根**同 id 一律拒绝启动**（报错会指出两条路径）：第三方包不能悄悄顶掉内置猫。
 > 想覆盖同名插件请改 id 或加 `@scope` 前缀。控制台新建的动作/猫写进外挂根（有外挂时）。
 
+`docker compose` 的编排除了 `config/` `data/` `runtime/`，还把**只读的 `research/`** 挂进容器：
+投资猫的公开快照（`research/invest-cat/output/public/`）不进仓库也不进镜像，缺这一卷时
+餐厅电视的 `/api/invest/*` 会 503、投资猫的日更动作会因 `ENOENT` 失败。
+
 改一个插件的文案，**不需要重建镜像**：
 
 ```bash

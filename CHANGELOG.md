@@ -5,6 +5,13 @@
 
 ## 未发布
 
+### 部署
+
+- `docker-compose.yml` 补上 `./research:/app/research:ro` 挂载（`.dockerignore` 同步排除
+  `research`）：投资猫公开快照不进仓库也不进镜像。缺这一卷时，餐厅电视的
+  `/api/invest/*` 会 503（首页提示「今天的日报还没送到」），投资猫 18:00 的两步日更也会
+  因 `ENOENT .../market_state.json` 全部失败。
+
 ### 首页与台词
 
 - 手机竖屏（≤600px）视觉优化，桌面不变：对话纸不再按「最长文案 + 五项选项」锁死
