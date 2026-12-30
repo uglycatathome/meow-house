@@ -147,7 +147,10 @@ function boot() {
       } catch {
         // 仓位快照缺失时电视照常播日更
       }
-      const body = [daily, position].filter(Boolean).join('\n\n');
+      // 免责那句留在最后（电视把小字备注给最后一行），仓位建议插在它前面
+      const lines = daily.split('\n').filter((s) => s.trim().length > 0);
+      const tail = lines.length > 1 && lines[lines.length - 1].startsWith('温度只') ? lines.pop() : '';
+      const body = [...lines, position, tail].filter(Boolean).join('\n');
       return body ? { body } : null;
     } catch {
       return null;

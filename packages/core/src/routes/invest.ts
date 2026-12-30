@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type { HousePaths } from '../paths.js';
 
 /**
- * 公开快照随镜像分发，位于仓库根的固定目录（研究产物**不进仓**，运行时挂卷）。
+ * 公开快照位于仓库根的固定目录（研究产物**不进仓**，运行时挂卷）。
  *
  * 引号里刻意不给绝对路径：门禁会拦住本机路径，而这里本来也只需要相对位置。
  */
@@ -39,13 +39,60 @@ function ageDays(asOf: string, now = new Date()): number {
   return Number.isFinite(days) ? Math.max(0, Math.round(days)) : 0;
 }
 
+/** 快照里的展示字段一律「有就用、没有就降级」，缺一个数不该让整块电视黑屏。 */
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * 日更正文：市场环境一行 + 温度一行 + 免责一行（与投资猫推给订阅者的口径一致）。
+ *
+ * 内核不 import 插件的 `state.ts`（不能依赖某个猫的实现），但快照字段是公开契约：
+ * 缺数字时退成短句，保证「有快照就有字」，不会因为少一个字段整屏空掉。
+ */
+export function dailyBody(market: Record<string, unknown>, temperature: Record<string, unknown>): string {
+  const marketAsOf = asOfOf(market, 'market_state.json');
+  const temperatureAsOf = asOfOf(temperature, 'temperature.json');
+
+  const marketLine = `市场环境：${text(market.label) || '未知'}（截至 ${marketAsOf}）`;
+
+  const tempLabel = text(temperature.label);
+  const temp = num(temperature.temperature);
+  let temperatureLine: string;
+  if (temp === null) {
+    temperatureLine = `当前温度：${tempLabel || '未知'}（截至 ${temperatureAsOf}）`;
+  } else {
+    const parts = [`当前温度 ${temp.toFixed(1)}`];
+    if (tempLabel) parts.push(`挡位 ${tempLabel}`);
+    const percentile = num(temperature.position_percentile);
+    if (percentile !== null) parts.push(`高于历史上 ${Math.round(percentile)}% 的交易日`);
+    const median = num(temperature.median_temp);
+    const medianNote = median !== null ? `（历史中位温度 ${median.toFixed(1)}）` : '';
+    temperatureLine = `${parts.join('，')}${medianNote}，截至 ${temperatureAsOf}`;
+  }
+
+  return `${marketLine}\n${temperatureLine}\n温度只描述当前位置，不预测见顶或见底。`;
+}
+
+/** 仓位一行：优先用快照自己带的 label，没有就按三档配比拼一句。 */
+export function positionBody(position: Record<string, unknown>, asOf: string): string {
+  const label = text(position.label);
+  if (label) return label;
+  const equity = num(position.equity);
+  const dividend = num(position.dividend);
+  const bond = num(position.bond);
+  if (equity === null || dividend === null || bond === null) return '仓位快照已就绪';
+  return `仓位建议（截至 ${asOf}）：权益 ${equity}% · 红利 ${dividend}% · 债券 ${bond}%`;
+}
+
 /**
  * 客厅电视的数据源。
  *
- * **这一段是与投资猫解耦后的最小实现**：老仓这里 `import` 了
- * `actions/invest-regime/state.ts` 与 `invest-position/state.ts`（两只猫的插件代码）
- * 来做拼句与校验——内核不该依赖某个插件。P1 只做「读快照 + 校验 as_of + 拼一行」，
- * 真正的口径（牛市/熊市、温度分区、仓位文案）在 P2 交回插件，由插件自己产出这行文案。
+ * 只做「读快照 + 校验 as_of + 拼给人看的几行」——不 import 任何插件代码。
  */
 export function registerInvestRoutes(app: FastifyInstance, deps: { paths: HousePaths }): void {
   const dir = path.join(deps.paths.root, INVEST_PUBLIC_DIR);
@@ -56,13 +103,9 @@ export function registerInvestRoutes(app: FastifyInstance, deps: { paths: HouseP
     const marketAsOf = asOfOf(market, 'market_state.json');
     const temperatureAsOf = asOfOf(temperature, 'temperature.json');
 
-    const marketLabel = typeof market.label === 'string' ? market.label : '';
-    const temperatureLabel = typeof temperature.label === 'string' ? temperature.label : '';
-    const body = [marketLabel, temperatureLabel].filter(Boolean).join(' · ') || '快照已就绪';
-
     return {
       ok: true,
-      body,
+      body: dailyBody(market, temperature),
       market_as_of: marketAsOf,
       temperature_as_of: temperatureAsOf,
       temperature_age_days: ageDays(temperatureAsOf),
@@ -72,7 +115,6 @@ export function registerInvestRoutes(app: FastifyInstance, deps: { paths: HouseP
   app.get('/api/invest/position', async () => {
     const position = await readSnapshot(dir, 'position.json');
     const asOf = asOfOf(position, 'position.json');
-    const body = typeof position.label === 'string' ? position.label : '仓位快照已就绪';
-    return { ok: true, body, position, age_days: ageDays(asOf) };
+    return { ok: true, body: positionBody(position, asOf), position, age_days: ageDays(asOf) };
   });
 }
